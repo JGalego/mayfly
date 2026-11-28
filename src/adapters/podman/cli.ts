@@ -10,14 +10,18 @@ const INSTALL_DIRS: Partial<Record<NodeJS.Platform, (env: NodeJS.ProcessEnv) => 
   darwin: () => ["/opt/podman/bin", "/usr/local/bin", "/opt/homebrew/bin", "/opt/local/bin"],
 };
 
+// Long enough to pull an image over a slow connection. A Podman that stops answering would otherwise hold up Mayfly's work for good.
+const TIMEOUT_MS = 10 * 60_000;
+
 export interface Result {
+  /** null when Podman was stopped for taking too long. */
   readonly code: number | null;
   readonly stdout: string;
   readonly stderr: string;
 }
 
 /** Runs podman and reports how it went, without throwing. */
-export function run(args: readonly string[], input = ""): Promise<Result> {
+export function run(args: readonly string[], input = "", timeoutMs = TIMEOUT_MS): Promise<Result> {
   return new Promise((resolve, reject) => {
     const env = withInstallDirs(process.env, process.platform);
     const child = spawn("podman", args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -26,15 +30,24 @@ export function run(args: readonly string[], input = ""): Promise<Result> {
     // Decoded as a stream, so a character split across two chunks stays whole.
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
-    child.on("error", (error: NodeJS.ErrnoException) => reject(error.code === "ENOENT" ? notFound() : error));
-    child.on("close", (code) => resolve({ code, stdout, stderr }));
+    // Killed outright: Podman passes a gentler signal on to the container, which may never act on it.
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      clearTimeout(timer);
+      reject(error.code === "ENOENT" ? notFound() : error);
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code: signal === null ? code : null, stdout, stderr });
+    });
     child.stdin.end(input);
   });
 }
 
 /** Runs podman and returns what it printed, or throws with its error. */
-export async function podman(args: readonly string[], input = ""): Promise<string> {
-  const { code, stdout, stderr } = await run(args, input);
+export async function podman(args: readonly string[], input = "", timeoutMs = TIMEOUT_MS): Promise<string> {
+  const { code, stdout, stderr } = await run(args, input, timeoutMs);
+  if (code === null) throw new Error("Podman stopped answering so restart it and try again");
   if (code !== 0) throw failure(args, stderr);
   return stdout;
 }

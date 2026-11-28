@@ -119,6 +119,8 @@ async function plainly<T>({ baseUrl, apiKey, model }: { readonly baseUrl: string
     if (error instanceof OpenAI.NotFoundError && model !== undefined) throw new Error(`The provider has no model called ${model}`);
     if (error instanceof OpenAI.RateLimitError) throw new Error("The provider is limiting requests right now");
     if (error instanceof OpenAI.APIError) throw new Error(`The provider answered with an error (${error.status ?? "no status"})`);
+    // What Node says when a reply stops coming partway and it gives up waiting.
+    if (error instanceof TypeError && error.message === "terminated") throw new Error("The model stopped answering", { cause: error });
     throw error;
   }
 }
