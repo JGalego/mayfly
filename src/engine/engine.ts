@@ -28,8 +28,9 @@ const CHANGED = "Update deployed";
 const SAVED = "Saved and ready to deploy";
 // How many copies of an app's records Mayfly keeps, from before the last few changes that could touch them.
 const BACKUPS = 3;
-// How many ports past a taken one sign-in tries before it gives up.
+// How many ports past a taken one sign-in tries before it gives up, and an app.
 const SIGN_IN_TRIES = 20;
+const PORT_TRIES = 20;
 /** What to do before phone access can be turned on, for each way Tailscale isn't ready. */
 export function phoneNotReady(status: Exclude<PhoneNetworkStatus, { readonly state: "ready" }>): string {
   switch (status.state) {
@@ -284,14 +285,18 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     return pod !== undefined && runs(pod) && pod.containers.some((container) => container.name === "app" && tagOf(container.image) === tagOf(image));
   }
 
-  /** Runs an app again on its version, if it has one. A version its records don't fit stays down, and Start says why. */
-  async function rerun(state: State, app: App): Promise<void> {
+  /**
+   * Runs an app again on its version, if it has one, and returns the state, which says where it ended up. A version its records
+   * don't fit stays down, and Start says why.
+   */
+  async function rerun(state: State, app: App): Promise<State> {
     const running = runningVersion(app);
-    if (running === undefined) return;
+    if (running === undefined) return state;
     try {
-      await runApp(state, app, await builtToRun(app, running));
+      return await runApp(state, app, await builtToRun(app, running));
     } catch (error) {
       if (!(error instanceof TrialFailed)) throw error;
+      return state;
     }
   }
 
@@ -308,7 +313,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const ready = await signInAndRun(state, app, image);
     if (said === undefined) {
       if (ready !== state) await store.save(ready);
-      return appView(app);
+      return appView(existingApp(ready, name));
     }
     const now = existingApp(ready, name);
     const turns: Turn[] = [
@@ -490,24 +495,35 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         throw error;
       }
       if (moved.phoneHost !== null) await doors.open(phoneSidePort(port), port);
-      await runApps(moved);
-      return moved;
+      return runApps(moved);
     }
     throw new Error(`Free one of ports \`${taken}\` to \`${taken + SIGN_IN_TRIES}\` so sign-in can start`);
   }
 
-  /** Runs sign-in and one app, and returns the state, which says where sign-in ended up. */
+  /** Runs sign-in and one app, and returns the state, which says where they ended up. */
   async function signInAndRun(state: State, app: App, image: string): Promise<State> {
     const ready = await syncSignIn(state);
     // Moving sign-in ran every app again with it, this one included.
-    if (ready === state) await runApp(ready, app, image);
-    return ready;
+    return ready === state ? runApp(ready, app, image) : ready;
   }
 
-  /** Runs an app's image, letting in the people it's shared with, and while phone access is on, through its phone door too. */
-  async function runApp(state: State, app: App, image: string): Promise<void> {
-    await deployer.deploy(appObjects(app, image, identity.settingsFor(app, signInPortOf(state)), state.phoneHost, allowedGroups(state, app)));
+  /**
+   * Runs an app's image, letting in the people it's shared with, and while phone access is on, through its phone door too.
+   * Returns the state, which says where it ended up: when another program holds its port, it moves to one that's free.
+   */
+  async function runApp(state: State, app: App, image: string, tries = PORT_TRIES): Promise<State> {
+    try {
+      await deployer.deploy(appObjects(app, image, identity.settingsFor(app, signInPortOf(state)), state.phoneHost, allowedGroups(state, app)));
+    } catch (error) {
+      if (!(error instanceof PortTaken) || ![app.hostPort, phoneDoorPort(app.hostPort)].includes(error.port) || tries === 0) throw error;
+      const moved = { ...app, hostPort: nextFreePort(state, app.hostPort) };
+      const next = withApp(state.phoneHost === null ? state : closing(state, phoneSidePort(app.hostPort)), moved);
+      // Sign-in sends people back to the app's address, which moved with it.
+      await identity.sync(next, signInPortOf(next));
+      return runApp(next, moved, image, tries - 1);
+    }
     if (state.phoneHost !== null) await doors.open(phoneSidePort(app.hostPort), phoneDoorPort(app.hostPort));
+    return state;
   }
 
   /** The doors phone access keeps open, each port on the phone's side with the loopback port it leads to: sign-in's, and each app's. */
@@ -644,25 +660,27 @@ export function createEngine({ store, deployer, observer, identity, models, buil
    */
   async function applyAccess(state: State, apps: readonly string[], peopleChanged: boolean): Promise<void> {
     if (!anyRunning(state)) return store.save(state);
-    const ready = peopleChanged ? await syncSignIn(state) : state;
+    const synced = peopleChanged ? await syncSignIn(state) : state;
     // Moving sign-in ran every app again already.
-    if (ready === state) {
-      for (const app of state.apps) if (apps.includes(app.name)) await rerun(ready, app);
-    }
+    const ready = synced === state ? await runApps(state, apps) : synced;
     await store.save(ready);
   }
 
-  /** Runs every app that has a version to run again, with or without its phone door as the state says. */
-  async function runApps(state: State): Promise<void> {
-    for (const app of state.apps) await rerun(state, app);
+  /**
+   * Runs every app that has a version to run again, or only those named, with or without its phone door as the state says.
+   * Returns the state, which says where they ended up.
+   */
+  async function runApps(state: State, only?: readonly string[]): Promise<State> {
+    let ready = state;
+    for (const { name } of state.apps) if (only === undefined || only.includes(name)) ready = await rerun(ready, existingApp(ready, name));
+    return ready;
   }
 
-  /** Runs sign-in and every app with a version to run again, and returns the state, which says where sign-in ended up. */
+  /** Runs sign-in and every app with a version to run again, and returns the state, which says where they ended up. */
   async function runAll(state: State): Promise<State> {
     const ready = await syncSignIn(state);
     // Moving sign-in ran the apps again already.
-    if (ready === state) await runApps(ready);
-    return ready;
+    return ready === state ? runApps(ready) : ready;
   }
 
   async function modelChosen(name: string, model: string | null): Promise<AppView> {
@@ -1193,8 +1211,13 @@ function newApp(state: State, name: string, model: string | null): App {
 }
 
 function freePort(state: State): number {
+  return nextFreePort(state, FIRST_PORT - 1);
+}
+
+/** The first port after this one that no app has. */
+function nextFreePort(state: State, after: number): number {
   const taken = new Set(state.apps.map((app) => app.hostPort));
-  let port = FIRST_PORT;
+  let port = after + 1;
   while (taken.has(port)) port++;
   return port;
 }

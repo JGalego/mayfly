@@ -1061,6 +1061,32 @@ describe("sign-in on a port another program holds", () => {
   });
 });
 
+describe("an app on a port another program holds", () => {
+  it("moves to the next port no app has, sends sign-in there, and stays", async () => {
+    const { engine, synced, takenPorts } = setUp([reply("lunch"), reply("notes"), reply("lunch")]);
+    takenPorts.add(18100);
+
+    const lunch = await engine.create("split lunch bills");
+    takenPorts.clear();
+    const notes = await engine.create("keep notes");
+    const changed = await engine.change("lunch", "add totals");
+
+    assert.deepEqual([lunch.url, notes.url, changed.url], ["http://localhost:18101/", "http://localhost:18100/", "http://localhost:18101/"]);
+    assert.equal(synced.at(-1)?.apps.find((app) => app.name === "lunch")?.hostPort, 18101);
+  });
+
+  it("moves when its phone door's port is the one held, and takes the phone along", async () => {
+    const { engine, served, takenPorts } = setUp([reply("lunch")]);
+    await engine.turnOnPhone();
+    takenPorts.add(28100);
+
+    const lunch = await engine.create("split lunch bills");
+
+    assert.equal(lunch.url, "http://localhost:18101/");
+    assert.deepEqual(served, new Map([[25556, 5556], [38101, 28101]]));
+  });
+});
+
 function loginUrlOf(objects: readonly KubeObject[]): string | undefined {
   return objects.find((o): o is ConfigMap => o.kind === "ConfigMap")?.data.OAUTH2_PROXY_LOGIN_URL;
 }
@@ -1374,6 +1400,8 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
       await holds.shift();
       const failure = deployFailures.shift();
       if (failure !== undefined) throw new Error(failure);
+      const held = objects.flatMap((o) => (o.kind === "Pod" ? o.spec.containers.flatMap((c) => (c.ports ?? []).map((p) => p.hostPort)) : [])).find((port) => port !== undefined && takenPorts.has(port));
+      if (held !== undefined) throw new PortTaken(held);
       log.push("deploy");
       deployed.push(objects);
       for (const volume of claimed(objects)) if (!volumes.has(volume)) volumes.set(volume, "{}");
