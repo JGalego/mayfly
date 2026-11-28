@@ -1,6 +1,6 @@
 import type { AppView, ServiceHealth, Written } from "../../../engine/engine.ts";
 import type { ModelCall, Turn } from "../../../engine/state.ts";
-import type { FromUi, Progress, ToUi, Upload, Work } from "../messages.ts";
+import type { FromUi, ToUi, Upload, Work } from "../messages.ts";
 import type { Examination } from "../doctor.ts";
 import type { ModelView } from "../messages.ts";
 import { h } from "./dom.ts";
@@ -63,7 +63,7 @@ const FIND_APPS_FROM = 6;
 const HEALTH_MS = 10_000;
 // How close to the bottom of a conversation counts as following it.
 const FOLLOW_PX = 48;
-// Apps that work for one person in one browser, since an app keeps its data in the browser.
+// What a new app's page suggests: small apps for one person, each a sentence to send as it is.
 const EXAMPLES = [
   "Split our team's lunch bills and show who owes whom",
   "Track which plants I've watered and which are due today",

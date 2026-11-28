@@ -94,7 +94,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
   if (path === "/events" || path === "/messages") {
     const token = bearerToken(request);
     if (token === undefined || !(await ports.phones.paired(token))) return end(response, 401);
-    if (route === "GET /events") return stream(token, request, response, ports);
+    if (route === "GET /events") return stream(token, response, ports);
     if (route === "POST /messages") return take(request, response, ports);
     return end(response, 405);
   }
@@ -113,7 +113,7 @@ async function pair(request: IncomingMessage, response: ServerResponse, ports: P
 }
 
 // Each phone has its own stream, so the controller's one broadcast reaches it as it reaches Mayfly's tab.
-async function stream(token: string, request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts): Promise<void> {
+async function stream(token: string, response: ServerResponse, ports: PhoneServerPorts): Promise<void> {
   response.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
   const close = ports.pages.open(async (message) => {
     if ((message.type === "notice" || message.type === "error") && fromPhone.getStore() !== true) return;

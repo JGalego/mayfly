@@ -149,7 +149,7 @@ export interface Engine {
   owner(): Promise<Owner>;
   /** Signs the owner in with another email from now on. */
   changeEmail(email: string): Promise<Owner>;
-  /** Gives the owner a new random password, and returns them with it. */
+  /** Gives the owner a new password, random or the one chosen, and returns them with it. */
   newPassword(chosen?: string): Promise<Owner>;
   /** Everyone the owner can share apps with, by email. */
   people(): Promise<readonly string[]>;

@@ -25,7 +25,7 @@ export function dataView(app: AppView, idle: boolean, actions: DataActions): Nod
   save.addEventListener("click", actions.exportData);
   const backups = app.backups.toReversed();
   const list = backups.length === 0 ? h("p", "quiet", "Backups show here once a new version runs") : h("ul", "backup-list", ...backups.map((backup) => backupCard(backup, idle, actions)));
-  return [h("div", "data-head", h("p", "quiet", "Restoring a backup loses the changes made since"), save), list];
+  return [h("div", "data-head", h("p", "quiet", "Restoring a backup keeps the records it replaces as a backup"), save), list];
 }
 
 function backupCard(backup: Backup, idle: boolean, actions: DataActions): HTMLElement {
@@ -40,14 +40,14 @@ function backupCard(backup: Backup, idle: boolean, actions: DataActions): HTMLEl
 
 /**
  * Under an undo the app's records didn't fit: going back with the backup from before the version it went back from, which they
- * fitted. It asks first, as the changes since are lost.
+ * fitted. It asks first, as the app's records change.
  */
 export function undoOffer(backup: string, head: string, undo: () => void, redraw: () => void): HTMLElement {
   const waiting = armed?.id === backup;
   const go = h("button", waiting ? "secondary destructive armed" : "secondary destructive", ...(waiting ? ["Confirm undo"] : ["Undo with backup ", nameChip(backup)]));
   go.type = "button";
   go.addEventListener("click", () => (waiting ? (disarm(), undo()) : arm(backup, redraw)));
-  return h("div", "undo-offer", h("p", "quiet", "It puts back the data from before version ", nameChip(head), " and loses the changes since"), go);
+  return h("div", "undo-offer", h("p", "quiet", "It puts back the data from before version ", nameChip(head), " and keeps today's as a backup"), go);
 }
 
 /** The backup whose button was clicked once and waits for the second click, for whoever draws it to know. */

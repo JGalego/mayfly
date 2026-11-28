@@ -50,7 +50,7 @@ export function filesOf(app: string, said: Turn, speaking: Speaking): Node[] {
       "turn-files",
       ...files.map((file) => {
         const url = kindOf(file) === "image" ? speaking.thumbnail(app, file.id) : undefined;
-        return url === undefined ? h("li", "file-chip", ...fileLook(file.name, file.type, file.bytes, undefined)) : sentImage(file.name, file.bytes, url);
+        return url === undefined ? h("li", "file-chip", ...fileLook(file.name, file.bytes, undefined)) : sentImage(file.name, file.bytes, url);
       }),
     ),
   ];

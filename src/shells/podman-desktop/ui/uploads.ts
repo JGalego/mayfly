@@ -78,11 +78,11 @@ function chip(file: Upload, remove: () => void): HTMLLIElement {
   close.type = "button";
   close.setAttribute("aria-label", `Remove ${file.name}`);
   close.addEventListener("click", remove);
-  return h("li", "file-chip", ...fileLook(file.name, file.type, base64Bytes(file.data), kindOf(file) === "image" ? imageUrl(file.type, file.data) : undefined), close);
+  return h("li", "file-chip", ...fileLook(file.name, base64Bytes(file.data), kindOf(file) === "image" ? imageUrl(file.type, file.data) : undefined), close);
 }
 
 /** How a file shows: an image's thumbnail, or a text file's icon, with its name and size. */
-export function fileLook(name: string, type: string, bytes: number, url: string | undefined): Node[] {
+export function fileLook(name: string, bytes: number, url: string | undefined): Node[] {
   const picture = url === undefined ? icon("file") : thumbnail(url, name);
   return [picture, h("span", "file-name", name), h("span", "quiet", sizeOf(bytes))];
 }

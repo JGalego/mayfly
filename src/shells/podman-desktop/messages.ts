@@ -28,7 +28,7 @@ export interface Upload {
 
 /** A request Mayfly is working on, and what it has done so far. */
 export interface Progress extends Work {
-  /** Making a new app, changing one, answering a question about it, deploying one of its versions, saving a hand edit to it, renaming it, starting it again, or removing it. */
+  /** Making a new app, changing one, answering a question about it, deploying one of its versions, saving a hand edit to it, renaming it, starting it again, removing it, or restoring a backup of its records. */
   readonly kind: "create" | "change" | "ask" | "deploy" | "save" | "rename" | "start" | "remove" | "restore";
   /** When Mayfly started on it, in milliseconds since the epoch. */
   readonly since: number;
@@ -62,7 +62,6 @@ export type FromUi =
   | { readonly type: "use-model"; readonly app: string; readonly model: string }
   | { readonly type: "star"; readonly app: string; readonly starred: boolean }
   | { readonly type: "owner-email"; readonly email: string }
-  /** A new password for the owner, or for the person named. */
   /** A new password for the owner, or for someone by email: random, or the one typed. */
   | { readonly type: "new-password"; readonly email?: string; readonly password?: string }
   | { readonly type: "add-person"; readonly email: string }
