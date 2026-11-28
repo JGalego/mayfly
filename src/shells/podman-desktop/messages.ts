@@ -127,6 +127,8 @@ export type ToUi =
       readonly autostart: boolean;
       /** The computer's name the phone opens apps on, or null while phone access is off. */
       readonly phoneHost: string | null;
+      /** What the private network last failed to do for the phone, until it does it. */
+      readonly phoneTrouble: string | null;
       /** The account Mayfly sends email from, or null while it drafts emails in the owner's mail app. */
       readonly mail: MailAccountView | null;
       /** Whether the phone page is served, for making apps from a paired phone. */

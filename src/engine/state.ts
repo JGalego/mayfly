@@ -149,6 +149,8 @@ export interface State {
   readonly signInPort: number | null;
   /** The phones the owner makes apps from. */
   readonly phones: readonly PairedPhone[];
+  /** Ports on the phone's side the private network may still serve though Mayfly closed them, to stop once it answers. */
+  readonly stillServed?: readonly number[];
 }
 
 export const EMPTY_STATE: State = { owner: null, people: [], apps: [], spent: NO_USAGE, calls: [], phoneHost: null, signInPort: null, phones: [] };

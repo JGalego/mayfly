@@ -1647,6 +1647,10 @@ pre.problem {
   color: var(--muted);
 }
 
+.hint.trouble {
+  color: var(--error);
+}
+
 /* Under a checkbox, in line with its label rather than the box. */
 .check + .hint {
   margin-left: 1.5rem;

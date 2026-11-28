@@ -53,14 +53,14 @@ export interface ControllerPorts {
 }
 
 // The work under way, one piece at a time, for the page to follow. The engine keeps changes to the state in order.
-type Session = ControllerPorts & { working: Progress | null; draftDue: boolean; activity: Activity[]; focused: boolean };
+type Session = ControllerPorts & { working: Progress | null; draftDue: boolean; activity: Activity[]; focused: boolean; phoneTrouble: string | null };
 
 /** Who asked: Mayfly's tab on the computer, or a paired phone. */
 export type Asker = "tab" | "phone";
 
 /** Handles what the page asks for. The page is trusted with nothing: it names apps, never URLs, and sees no secret but a password the person asks to see. */
 export function createController(ports: ControllerPorts): (message: unknown, from?: Asker) => Promise<void> {
-  const session: Session = { ...ports, working: null, draftDue: false, activity: [], focused: true };
+  const session: Session = { ...ports, working: null, draftDue: false, activity: [], focused: true, phoneTrouble: null };
   return async (message, from = "tab") => {
     const request = readRequest(message);
     if (request === undefined) return;
@@ -445,8 +445,8 @@ async function setPhoneCreation(on: boolean, session: Session): Promise<void> {
   await showState(session);
 }
 
-// A phone paired for the page has nothing to open once the page is gone, so none stays paired. They go first, so a private
-// network that won't stop serving the page leaves no phone able to use it, and the setting stays on for another try.
+// A phone paired for the page has nothing to open once the page is gone, so none stays paired. They go first, so a page that
+// won't close leaves no phone able to use it, and the setting stays on for another try.
 async function stopPhoneCreation(session: Session): Promise<void> {
   const forgetting = Promise.all((await session.engine.phones()).map((phone) => session.engine.forgetPhone(phone.id)));
   try {
@@ -538,6 +538,13 @@ async function mailFor(about: MailAbout, session: Session): Promise<Mail> {
 }
 
 async function showState(session: Session): Promise<void> {
+  const phoneTrouble = session.engine.phoneTrouble();
+  // Said once, apart from the work it came with, which went on without the phone.
+  if (phoneTrouble !== null && phoneTrouble !== session.phoneTrouble) {
+    note(session, "error", phoneTrouble);
+    await session.post({ type: "error", text: phoneTrouble });
+  }
+  session.phoneTrouble = phoneTrouble;
   await session.post({
     type: "state",
     apps: await session.engine.list(),
@@ -550,6 +557,7 @@ async function showState(session: Session): Promise<void> {
     developer: session.settings.developer(),
     autostart: session.settings.autostart(),
     phoneHost: await session.engine.phoneAccess(),
+    phoneTrouble,
     mail: await mailAccountView(session),
     phoneCreation: session.settings.phoneCreation(),
     phones: await session.engine.phones(),

@@ -21,6 +21,7 @@ const state: ToUi = {
   developer: false,
   autostart: false,
   phoneHost: "mayfly.tail1a2b.ts.net",
+  phoneTrouble: null,
   mail: null,
   phoneCreation: true,
   phones: [],

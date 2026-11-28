@@ -13,6 +13,7 @@ import { PortTaken, type ContainerHealth, type ModelProvider, type PhoneNetworkS
 import { chosenPassword, newPassword, newSecret } from "./secrets.ts";
 import { allowedGroups, EMAIL, findPerson, peopleOf, sharing, withNewPassword, withoutPerson, withPerson } from "./people.ts";
 import { CODE_REFUSED, codeWorks, offerPairing, phoneWith, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
+import { closing, phoneDoors } from "./phone-doors.ts";
 import { findApp, findVersion, runningVersion, withApp, withoutApp, type App, type Author, type Backup, type ModelCall, type Owner, type PairedPhone, type Person, type State, type Turn, type Version } from "./state.ts";
 import { UNWATCHED, type Watcher } from "./step.ts";
 import { addUsage, metered, NO_USAGE, type Usage } from "./usage.ts";
@@ -177,6 +178,12 @@ export interface Engine {
   turnOnPhone(): Promise<string>;
   /** Closes the phone's doors. The apps carry on at their localhost addresses. */
   turnOffPhone(): Promise<void>;
+  /** What the private network last failed to do for the phone, which the work it came with went on without, until it does it. */
+  phoneTrouble(): string | null;
+  /** Serves a door of the shell's own on the phone's side, such as the phone page's. Refuses when the network does. */
+  openDoor(port: number, to: number): Promise<void>;
+  /** Takes a door of the shell's own off the phone's side, now or once the network answers again. */
+  closeDoor(port: number): Promise<void>;
   /** A new code for pairing a phone, good once, for five minutes. Any earlier code stops working. */
   offerPairing(): Promise<{ readonly code: string; readonly expires: number }>;
   /** Pairs the phone that brought the code, and gives it the token it proves itself with from then on. */
@@ -189,9 +196,11 @@ export interface Engine {
 }
 
 export function createEngine({ store, deployer, observer, identity, models, builder, data, files, phoneNetwork }: Ports): Engine {
+  const doors = phoneDoors(phoneNetwork);
   // Each change loads the state, often waits on Podman, then saves. One at a time, each loads what the last saved, so none
   // saves over another with an older copy. A model's answer is waited for outside, so only Podman's work holds others up.
-  const changing = oneAtATime();
+  // After each, the phone's doors it couldn't open or close are tried again.
+  const changing = afterEach(oneAtATime(), tidyDoors);
   // In memory only: a code shown before Podman Desktop restarts never works after it.
   let pairing: PairingOffer | null = null;
   // Phones forgotten since this started: each stops at once, though the state that drops it may wait behind other work.
@@ -450,8 +459,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const port = signInPortOf(state);
     if (!anyRunning(state)) {
       await identity.stop();
-      if (state.phoneHost !== null) await phoneNetwork.stop(phoneSidePort(port));
-      return state;
+      return state.phoneHost === null ? state : closing(state, phoneSidePort(port));
     }
     try {
       await identity.sync(state, port);
@@ -459,14 +467,14 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       if (error instanceof PortTaken && error.port === port) return moveSignIn(state, port);
       throw error;
     }
-    if (state.phoneHost !== null) await phoneNetwork.serve(phoneSidePort(port), port);
+    if (state.phoneHost !== null) await doors.open(phoneSidePort(port), port);
     return state;
   }
 
   /** Another program holds sign-in's port: sign-in moves to the next one free, and the running apps follow, since they send people there. */
   async function moveSignIn(state: State, taken: number): Promise<State> {
     for (let port = taken + 1; port <= taken + SIGN_IN_TRIES; port++) {
-      const moved = { ...state, signInPort: port };
+      const moved = { ...(state.phoneHost === null ? state : closing(state, phoneSidePort(taken))), signInPort: port };
       try {
         // Tried, not probed: under WSL's mirrored networking, a port free to Windows can still be taken for Podman.
         await identity.sync(moved, port);
@@ -474,10 +482,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         if (error instanceof PortTaken && error.port === port) continue;
         throw error;
       }
-      if (moved.phoneHost !== null) {
-        await phoneNetwork.stop(phoneSidePort(taken));
-        await phoneNetwork.serve(phoneSidePort(port), port);
-      }
+      if (moved.phoneHost !== null) await doors.open(phoneSidePort(port), port);
       await runApps(moved);
       return moved;
     }
@@ -495,7 +500,21 @@ export function createEngine({ store, deployer, observer, identity, models, buil
   /** Runs an app's image, letting in the people it's shared with, and while phone access is on, through its phone door too. */
   async function runApp(state: State, app: App, image: string): Promise<void> {
     await deployer.deploy(appObjects(app, image, identity.settingsFor(app, signInPortOf(state)), state.phoneHost, allowedGroups(state, app)));
-    if (state.phoneHost !== null) await phoneNetwork.serve(phoneSidePort(app.hostPort), phoneDoorPort(app.hostPort));
+    if (state.phoneHost !== null) await doors.open(phoneSidePort(app.hostPort), phoneDoorPort(app.hostPort));
+  }
+
+  /** The doors phone access keeps open, each port on the phone's side with the loopback port it leads to: sign-in's, and each app's. */
+  function doorsWanted(state: State): Map<number, number> {
+    if (state.phoneHost === null || !anyRunning(state)) return new Map();
+    const signIn = signInPortOf(state);
+    const apps = state.apps.filter((app) => app.head !== null).map((app): [number, number] => [phoneSidePort(app.hostPort), phoneDoorPort(app.hostPort)]);
+    return new Map([[phoneSidePort(signIn), signIn], ...apps]);
+  }
+
+  async function tidyDoors(): Promise<void> {
+    const state = await store.load();
+    const tidied = await doors.tidy(state, doorsWanted(state));
+    if (tidied !== state) await store.save(tidied);
   }
 
   /**
@@ -658,27 +677,22 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const state = await store.load();
     const app = existingApp(state, name);
     const running = runningVersion(app);
-    if (running !== undefined) {
-      await deployer.remove(objectsOf({ state, app, image: running.image }));
-      if (state.phoneHost !== null) await phoneNetwork.stop(phoneSidePort(app.hostPort));
-    }
+    if (running !== undefined) await deployer.remove(objectsOf({ state, app, image: running.image }));
     await builder.forget(name);
     for (const backup of app.backups ?? []) await data.remove(backupVolumeName(backup.id));
-    const rest = withoutApp(state, name);
+    const rest = running === undefined || state.phoneHost === null ? withoutApp(state, name) : closing(withoutApp(state, name), phoneSidePort(app.hostPort));
     await store.save(await syncSignIn(rest));
     // Its conversation goes, and the files people attached in it with it. A file another app has too stays for that one.
     const kept = new Set(rest.apps.flatMap(filesOf));
     for (const id of filesOf(app)) if (!kept.has(id)) await files.remove(id);
   }
 
-  /** Closes the phone's doors. The apps carry on at their localhost addresses. */
+  /** Closes the phone's doors once the apps run without them. The apps carry on at their localhost addresses. */
   async function phoneTurnedOff(): Promise<void> {
     const state = await store.load();
     if (state.phoneHost === null) return;
-    // Stopped first: if that fails partway, it's still on, for another try.
-    for (const app of state.apps) if (app.head !== null) await phoneNetwork.stop(phoneSidePort(app.hostPort));
-    await phoneNetwork.stop(phoneSidePort(signInPortOf(state)));
-    const next = { ...state, phoneHost: null };
+    const open = [phoneSidePort(signInPortOf(state)), ...state.apps.filter((app) => app.head !== null).map((app) => phoneSidePort(app.hostPort))];
+    const next = open.reduce(closing, { ...state, phoneHost: null });
     await store.save(next);
     const ready = await runAll(next);
     if (ready !== next) await store.save(ready);
@@ -877,7 +891,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       if (network.state !== "ready") throw new Error(phoneNotReady(network));
       return changing(async () => {
         const next = { ...(await store.load()), phoneHost: network.host };
-        // Saved first: if serving fails partway, it's on, and turning it off or on again puts everything right.
+        // Saved first: if Podman fails partway, it's on, and turning it off or on again puts everything right.
         await store.save(next);
         const ready = await runAll(next);
         if (ready !== next) await store.save(ready);
@@ -887,6 +901,23 @@ export function createEngine({ store, deployer, observer, identity, models, buil
 
     turnOffPhone() {
       return changing(phoneTurnedOff);
+    },
+
+    phoneTrouble() {
+      return doors.trouble();
+    },
+
+    openDoor(port, to) {
+      return changing(async () => {
+        await phoneNetwork.serve(port, to);
+        const state = await store.load();
+        const kept = state.stillServed ?? [];
+        if (kept.includes(port)) await store.save({ ...state, stillServed: kept.filter((other) => other !== port) });
+      });
+    },
+
+    closeDoor(port) {
+      return changing(async () => store.save(closing(await store.load(), port)));
     },
 
     async offerPairing() {
@@ -1186,6 +1217,18 @@ function appView(app: App): AppView {
     thinkingWords: thinking.split(/\s+/).filter(Boolean).length,
   }));
   return { name: app.name, url: appUrl(app.hostPort), model: app.model, starred: app.starred, head: app.head, versions, conversation: app.conversation, spent: app.spent, people: peopleOf(app), keepsData: app.keepsData === true, backups: app.backups ?? [] };
+}
+
+/** The same queue, doing something after each piece of work, whether it failed or not. */
+function afterEach(queue: ReturnType<typeof oneAtATime>, then: () => Promise<void>): ReturnType<typeof oneAtATime> {
+  return (work) =>
+    queue(async () => {
+      try {
+        return await work();
+      } finally {
+        await then();
+      }
+    });
 }
 
 /** Runs each piece of work after the last has ended, failed or not. */

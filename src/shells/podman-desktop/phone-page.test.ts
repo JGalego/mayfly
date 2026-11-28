@@ -31,6 +31,7 @@ const state: ToUi = {
   developer: true,
   autostart: false,
   phoneHost: "mayfly.tail1a2b.ts.net",
+  phoneTrouble: null,
   mail: { host: "smtp.example.com", port: 465, username: "me@example.com", from: "me@example.com" },
   phoneCreation: true,
   phones: [{ id: "a1b2c3d4", name: "Ana's iPhone", pairedAt: 1 }],

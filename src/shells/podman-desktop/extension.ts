@@ -69,7 +69,8 @@ export async function activate(context: api.ExtensionContext): Promise<void> {
         },
         candidates,
       ),
-    network: phoneNetwork,
+    // Through the engine, which takes the page off the private network once it answers, if it doesn't now.
+    network: { serve: (port, to) => engine.openDoor(port, to), stop: (port) => engine.closeDoor(port) },
   });
   // Frees the page's port when Podman Desktop closes or reloads Mayfly.
   context.subscriptions.push({ dispose: () => void phonePage.close() });

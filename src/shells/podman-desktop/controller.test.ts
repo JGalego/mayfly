@@ -51,6 +51,7 @@ describe("the Mayfly panel's controller", () => {
       developer: false,
       autostart: false,
       phoneHost: null,
+      phoneTrouble: null,
       mail: null,
       phoneCreation: false,
       phones: [],
@@ -373,8 +374,8 @@ describe("the Mayfly panel's controller", () => {
       assert.deepEqual([stateOf(posted.at(-1))?.phoneCreation, stateOf(posted.at(-1))?.phones], [false, []]);
     });
 
-    it("forgets every phone even when the private network won't stop serving the page", async () => {
-      const { handle, calls } = setUp({ apps: [lunch], phones, pageStopFails: "Tailscale could not stop serving port 38099" });
+    it("forgets every phone even when the page won't close", async () => {
+      const { handle, calls } = setUp({ apps: [lunch], phones, pageStopFails: "The phone page's port won't close" });
       await handle({ type: "phone", on: true });
       await handle({ type: "phone-creation", on: true });
 
@@ -464,6 +465,15 @@ describe("the Mayfly panel's controller", () => {
 
     assert.deepEqual(calls, ["run again lunch", "run again notes"]);
     assert.deepEqual(posted.flatMap((m) => stateOf(m)?.working?.app ?? []), ["lunch", "notes"]);
+  });
+
+  it("says once what Tailscale couldn't do for the phone, and shows it while it lasts", async () => {
+    const { handle, posted } = setUp({ apps: [lunch], running: ["lunch", "notes"], phoneTrouble: "Tailscale could not serve port 38100" });
+
+    await handle({ type: "updated" });
+
+    assert.equal(posted.filter((m) => m.type === "error" && m.text === "Tailscale could not serve port 38100").length, 1);
+    assert.equal(stateOf(posted.at(-1))?.phoneTrouble, "Tailscale could not serve port 38100");
   });
 
   it("opens a new app only once an attempt at it passed", async () => {
@@ -881,10 +891,13 @@ interface Options {
   sendFails?: string;
   /** Why the next posts to the pages fail, one each, as when the state can't be read once. */
   postFails?: string[];
+  /** What the private network fails to do for the phone, from the first piece of work on. */
+  phoneTrouble?: string;
 }
 
-function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails }: Options) {
+function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails, phoneTrouble }: Options) {
   let phoneHost: string | null = null;
+  let trouble: string | null = null;
   let phoneCreation = false;
   let phones = [...paired];
   let account: MailAccount | undefined;
@@ -965,6 +978,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     },
     runAgain: async (name) => {
       calls.push(`run again ${name}`);
+      trouble = phoneTrouble ?? null;
       return lunch;
     },
     ask: async (name, question, watch = () => {}) => {
@@ -997,6 +1011,9 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       calls.push("turn off phone");
       phoneHost = null;
     },
+    phoneTrouble: () => trouble,
+    openDoor: async () => {},
+    closeDoor: async () => {},
     offerPairing: async () => ({ code: "pairing-code", expires: 1234 }),
     pair: async () => "phone-token",
     pairedPhone: async () => null,

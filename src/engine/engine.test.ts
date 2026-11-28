@@ -1213,6 +1213,71 @@ describe("phone access", () => {
     assert.deepEqual(served, new Map());
     assert.deepEqual(containersOf(deployed.at(-1)), ["auth-proxy", "app"]);
   });
+
+  it("deploys whatever Tailscale says, says apart what it couldn't do, and opens the door once Tailscale answers", async () => {
+    const { engine, served, tailscale } = setUp([reply("lunch"), reply("lunch")]);
+    await engine.turnOnPhone();
+    await engine.create("split lunch bills");
+    served.clear();
+    tailscale.down = true;
+
+    const changed = await engine.change("lunch", "round to the cent");
+    const started = await engine.start("lunch");
+
+    assert.equal(changed.head, changed.versions.at(-1)?.id);
+    assert.match(started.conversation.at(-1)?.text ?? "", /^Started/);
+    assert.equal(engine.phoneTrouble(), "Tailscale could not serve port 25556");
+    tailscale.down = false;
+    await engine.star("lunch", true);
+    assert.deepEqual(served, new Map([[25556, 5556], [38100, 28100]]));
+    assert.equal(engine.phoneTrouble(), null);
+  });
+
+  it("removes an app and turns off with Tailscale quit, and stops serving their ports once it answers", async () => {
+    const { engine, served, tailscale } = setUp([reply("lunch"), reply("notes")]);
+    await engine.turnOnPhone();
+    await engine.create("split lunch bills");
+    await engine.create("keep notes");
+    tailscale.down = true;
+
+    await engine.remove("lunch");
+    await engine.turnOffPhone();
+
+    assert.equal(await engine.phoneAccess(), null);
+    assert.deepEqual(served, new Map([[25556, 5556], [38100, 28100], [38101, 28101]]));
+    tailscale.down = false;
+    await engine.star("notes", true);
+    assert.deepEqual(served, new Map());
+    assert.equal(engine.phoneTrouble(), null);
+  });
+
+  it("leaves served a port it couldn't close that a new app opens again", async () => {
+    const { engine, served, tailscale } = setUp([reply("lunch"), reply("notes")]);
+    await engine.turnOnPhone();
+    await engine.create("split lunch bills");
+    tailscale.down = true;
+    await engine.remove("lunch");
+    tailscale.down = false;
+
+    await engine.create("keep notes");
+
+    assert.deepEqual(served, new Map([[25556, 5556], [38100, 28100]]));
+  });
+
+  it("takes a door of the shell's own off once Tailscale answers, and keeps it when it's opened again first", async () => {
+    const { engine, served, tailscale } = setUp([]);
+    await engine.openDoor(38099, 18099);
+    tailscale.down = true;
+
+    await engine.closeDoor(38099);
+    tailscale.down = false;
+    await engine.openDoor(38099, 18098);
+    await engine.newPassword();
+
+    assert.deepEqual(served, new Map([[38099, 18098]]));
+    tailscale.down = true;
+    await assert.rejects(engine.openDoor(38099, 18097), /could not serve port 38099/);
+  });
 });
 
 describe("pairing a phone", () => {
@@ -1370,13 +1435,21 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
   };
   // What the private network serves for the phone: each port, and the loopback port it forwards to.
   const served = new Map<number, number>();
+  /** Whether Tailscale is quit, so every call to it fails. */
+  const tailscale = { down: false };
   const phoneNetwork: PhoneNetwork = {
     status: async () => network,
-    serve: async (port, to) => void served.set(port, to),
-    stop: async (port) => void served.delete(port),
+    serve: async (port, to) => {
+      if (tailscale.down) throw new Error(`Tailscale could not serve port ${port}`);
+      served.set(port, to);
+    },
+    stop: async (port) => {
+      if (tailscale.down) throw new Error(`Tailscale could not stop serving port ${port}`);
+      served.delete(port);
+    },
   };
   const engine = createEngine({ store, deployer, observer, identity, models, builder, data, files, phoneNetwork });
-  return { engine, deployed, removed, synced, forgotten, served, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes, copyFailures };
+  return { engine, deployed, removed, synced, forgotten, served, tailscale, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes, copyFailures };
 }
 
 /** The cookie secret an app's proxy got, from the Secret among its objects. */

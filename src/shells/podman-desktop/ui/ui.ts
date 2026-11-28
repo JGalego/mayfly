@@ -764,12 +764,14 @@ function draw(): void {
   renderDeployDialog();
 }
 
-function renderPhoneSetting({ phoneHost, phones }: State): void {
+function renderPhoneSetting({ phoneHost, phoneTrouble, phones }: State): void {
   const box = element<HTMLInputElement>("phone-access");
   if (!phoneSwitching) box.checked = phoneHost !== null;
   box.disabled = phoneSwitching;
   const note = element("phone-note");
+  note.classList.toggle("trouble", !phoneSwitching && phoneTrouble !== null);
   if (phoneSwitching) note.replaceChildren(`Turning ${box.checked ? "on" : "off"} phone access…`);
+  else if (phoneTrouble !== null) note.replaceChildren(...withChips(phoneTrouble));
   else if (phoneHost === null) note.replaceChildren("Tailscale lists this computer's name in public certificate logs but the apps stay on your tailnet");
   else note.replaceChildren("Apps open at ", nameChip(phoneHost), ` on your tailnet and turning this off restarts them${phones.length > 0 ? " and unpairs every phone" : ""}`);
 }
