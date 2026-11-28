@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.5.0
+## 0.4.0
 
-In Podman Desktop, open **Extensions**, choose **Install custom…**, and enter `ghcr.io/jgalego/mayfly-extension:0.5.0`.
+In Podman Desktop, open **Extensions**, choose **Install custom…**, and enter `ghcr.io/jgalego/mayfly-extension:0.4.0`.
 
 ### New
 

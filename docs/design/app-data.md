@@ -1,6 +1,6 @@
 # Design: data that apps keep
 
-Status: on `main`, for 0.5.0. It changes the contract, and takes "Server-side persistence" off the README's non-goals.
+Status: on `main`, for 0.4.0. It changes the contract, and takes "Server-side persistence" off the README's non-goals.
 
 Built: the store, the check in every trial, undo and deploy on the data with a backup offered when an undo doesn't fit, backups with restore and export, rename and remove.
 

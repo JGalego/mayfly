@@ -1,6 +1,6 @@
 # Design: make apps from your phone
 
-Status: on `main`, not released yet. Questions 3 to 6 need an iPhone before it is.
+Status: on `main`, for 0.4.0. Questions 3 to 6 are still to check on an iPhone, and don't hold up the release.
 
 Phone access lets the phone open apps. The goal now is for the owner to make and change apps from the phone too: describe an app, attach a photo of a sketch, watch Mayfly work, and open the result. With no new account, nothing leaving the machine that doesn't already, and no more power on the phone than making apps needs.
 
