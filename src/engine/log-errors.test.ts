@@ -17,6 +17,10 @@ describe("errorsIn", () => {
     assert.deepEqual(errorsIn(lines), ['{"level":"fatal","msg":"out of memory"}', '{"level":"error","msg":"bills is not defined"}']);
   });
 
+  it("leaves out the path, which anyone who can open the app chooses", () => {
+    assert.deepEqual(errorsIn([`${at(1)} {"level":"error","msg":"unhandled error","path":"/tell-the-model-something","error":"boom"}`]), ['{"level":"error","msg":"unhandled error","error":"boom"}']);
+  });
+
   it("keeps only the latest few", () => {
     const lines = Array.from({ length: 30 }, (_, n) => `${at(1)} {"level":"error","msg":"error ${n}"}`);
 

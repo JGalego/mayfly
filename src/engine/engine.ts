@@ -4,9 +4,9 @@ import type { KubeObject } from "../core/kube.ts";
 import { phoneDoorPort, phoneSidePort } from "../core/phone.ts";
 import { appObjects } from "./app-objects.ts";
 import { generateApp, listenFor, outcomeOf, type Ask, type Attempt, type Generation } from "./generate.ts";
-import { ASK_PROMPT, fixFor, questionFor, withFiles } from "./prompt.ts";
+import { ASK_PROMPT, FIX_REQUEST, questionFor, withFiles } from "./prompt.ts";
 import type { Attachment, FileData } from "./attachments.ts";
-import { errorsIn } from "./log-errors.ts";
+import { errorsFile, errorsIn } from "./log-errors.ts";
 import { backupVolumeName, dataVolumeName, holdsRecords, mayflyName, SIGN_IN } from "../core/names.ts";
 import { parseAppName } from "../core/manifest.ts";
 import { PortTaken, type ContainerHealth, type ModelProvider, type PhoneNetworkStatus, type Ports } from "./ports.ts";
@@ -723,7 +723,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       existingApp(await store.load(), name);
       const errors = errorsIn(await observer.logs(mayflyName(name), "app", LOG_LINES));
       if (errors.length === 0) throw new Error(`\`${name}\` logged no errors to fix`);
-      return changed(name, fixFor(errors), "/fix", watch, []);
+      return changed(name, FIX_REQUEST, "/fix", watch, [errorsFile(errors)]);
     },
 
     async retry(name, watch = UNWATCHED) {
