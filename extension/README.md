@@ -18,7 +18,7 @@ Mayfly is a preview. Expect rough edges, and please report them in [issues](http
 3. Choose **Open app** and sign in with the email and password under **Sign-in details**.
 4. Ask for changes in the app's conversation. Type `/` for commands, such as `/ask` a question without changing the app or `/undo` the last deploy.
 
-**Settings → General → Enable developer mode** adds the code, version history, logs and usage reports.
+**Settings → General → Enable developer mode** adds the code, version history, logs, usage reports and, for an app that keeps data, its backups and an export.
 
 ## On your phone
 
@@ -40,7 +40,7 @@ With phone access on, Tailscale carries your phone's traffic, encrypted end to e
 
 ## Remove it
 
-`/remove` each app, which takes its pod and images with it, and then uninstall Mayfly. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
+`/remove` each app, which takes its pod, images and data with it after offering an export, and then uninstall Mayfly. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
 
 ## More
 

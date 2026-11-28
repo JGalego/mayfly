@@ -43,7 +43,7 @@ The volume is a PersistentVolumeClaim in the app's YAML, as Dex's data already i
 Data outlives code. Mayfly keeps one rule, and checks it rather than trusting the model with it: the version that runs accepts every stored record.
 
 - **On each write**, the store checks the record against its kind. A version changes only the fields it declares: the store keeps the rest, so an older version can't drop a newer version's fields.
-- **Before any version runs**, the trial checks every stored record against that version's kinds, on a copy of the data, inside its sandbox. Then it starts the version on that copy and visits its home page, as it does now.
+- **Before any version runs**, the trial starts it on a copy of the data, inside its sandbox, and checks every stored record against that version's kinds. Then it visits the home page, as it does now.
 - **A record that doesn't fit fails the trial.** Mayfly writes the message: the kind, the field, what was expected and how many records, never a value. A new version goes back to the model with it, like any failed trial.
 
 So changes to the data model can only add, and the check enforces it on the real data:
@@ -61,31 +61,31 @@ Models write good SQL, but a migration is the one piece of code where a wrong an
 
 ## Rollbacks
 
-Every change of code or data goes through the same check. Before each one, Mayfly copies the data. The check and the trial run on the copy, and the copy is kept as a backup.
+Every change of code or data goes through the same check, on a throwaway copy of the data. Once a version passes, Mayfly copies the data again as a backup, and only then runs it.
 
 ```mermaid
 flowchart LR
   change["A new version,<br/>an undo or a restore"] --> copy["Copy the data"]
   copy --> check["Every record fits<br/>the version?"]
   check -->|yes| trial["Trial on the copy"]
-  trial -->|passes| run["Run it<br/>keep the copy as a backup"]
+  trial -->|passes| run["Back up the data<br/>then run it"]
   check -->|no| back["Back to the model,<br/>or to you"]
   trial -->|fails| back
 ```
 
 - **Undo** puts back the code and keeps the data. Changes only add, and the store keeps fields a version doesn't declare, so the version going back almost always fits. When it doesn't, Mayfly says which records don't fit and offers the backup from before the undone version.
-- **Restore** puts back the data from before one of the last three deploys. Anything written since is lost, so Mayfly says when the backup was made and asks first. The data it replaces becomes a backup too, so a restore can be undone the same way. It sits in developer mode's **Data** tab, with **Export**, which saves the data as a JSON file.
+- **Restore** puts back the data from before one of the last three deploys. Anything written since is lost, so Mayfly says when the backup was made and asks first. The data it replaces becomes a backup too, so a restore can be undone the same way. It sits in developer mode's **Data** tab, with **Export**, which saves the app's records as they are now as a JSON file.
 - **Rename** copies the data to the new name's volume.
 - **Remove** deletes the data, after offering an export. A volume left behind would hand old data to the next app with that name, and maybe to other people.
 
 ## Not a setting
 
-The store needs no switch, in Settings or elsewhere. Once an app keeps data, turning a setting off would break the app or strand its data, so it couldn't really go back off. And unlike phone access, the store doesn't widen who can reach what. It's per app instead: only an app that declares records gets a volume, and apps that don't keep data stay as they are. Until the questions below are answered, it stays on a branch, as phone creation does.
+The store needs no switch, in Settings or elsewhere. Once an app keeps data, turning a setting off would break the app or strand its data, so it couldn't really go back off. And unlike phone access, the store doesn't widen who can reach what. It's per app instead: only an app that declares records gets a volume, and apps that don't keep data stay as they are.
 
 ## Security
 
 - **Each app sees only its own data.** Its volume mounts in its own container, not in the proxies' or any other pod.
-- **The data never goes to the model.** The declared kinds say what the records look like, and the check's messages name fields, never values.
+- **The data goes to the model only through `/fix`**, which sends the errors an app logged, and those can hold what people typed. The declared kinds say what the records look like, the check's messages name fields, never values, and a trial on stored records keeps its logs to itself.
 - **The disk stays read-only** except `/data`.
 - **The trial still has no network.** It gets a throwaway copy, deleted with its container.
 - **The data rests unencrypted** on the computer's disk, as Mayfly's own state does.

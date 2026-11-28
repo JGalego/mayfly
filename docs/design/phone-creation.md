@@ -1,6 +1,6 @@
 # Design: make apps from your phone
 
-Status: on `main`, for 0.4.0. Questions 3 to 6 need an iPhone before 0.4.0 is tagged.
+Status: on `main`, not released yet. Questions 3 to 6 need an iPhone before it is.
 
 Phone access lets the phone open apps. The goal now is for the owner to make and change apps from the phone too: describe an app, attach a photo of a sketch, watch Mayfly work, and open the result. With no new account, nothing leaving the machine that doesn't already, and no more power on the phone than making apps needs.
 
@@ -21,7 +21,7 @@ flowchart LR
   end
 ```
 
-The page listens on `127.0.0.1:18099`, just below the first app's port, and the phone reaches it on 38099, 20000 above, as with the apps. If another program holds 18099, the extension takes the next free port, and Serve still maps 38099 to it. The phone's port never moves: it's part of the page's origin, and the phone's pairing lives in that origin's storage.
+The page listens on `127.0.0.1:18099`, just below the first app's port, and the phone reaches it on 38099, 20000 above, as with the apps. If another program holds 18099, the extension takes a free port below it, down to 18090, and Serve still maps 38099 to it. The phone's port never moves: it's part of the page's origin, and the phone's pairing lives in that origin's storage.
 
 ## Pairing, not a password
 
@@ -58,7 +58,7 @@ Mayfly runs inside Podman Desktop, so the page answers only while the computer i
 - **Three gates.** The tailnet decides which devices can connect, pairing decides which of them is the owner's phone, and the list above decides what it can do.
 - **Nothing new leaves the machine.** Requests go from the phone over the tailnet to the computer.
 - **Apps can't reach the session.** The token lives in the page's own storage, never in a cookie.
-- **The loopback port trusts nobody.** A request without a valid token gets a 401, whoever sends it. In the spike, containers reached neither the computer's loopback nor its tailnet address, but nothing depends on that.
+- **The loopback port trusts nobody.** A message or an event stream without a valid token gets a 401, whoever sends it. The page's files need none, and pairing takes a one-time code instead. In the spike, containers reached neither the computer's loopback nor its tailnet address, but nothing depends on that.
 - **The page loads only itself.** A Content-Security-Policy allows scripts, styles and connections from its own origin only.
 
 Found along the way, and confirmed by question 7: by the same RFC, an app received Dex's single sign-on cookie and the other apps' oauth2-proxy cookies, and could use them to act as whoever opened it in every other app. Fixed in 0.3.1, in front of the app rather than in the runtime, whose process the app's code shares: the proxy drops the `Cookie` header, and Mayfly starts running apps again after an update so the fix reaches them.
@@ -91,6 +91,6 @@ Each step is its own commit on this branch, behind the setting, so `main` stays 
 1. ~~**Engine, tests first.**~~ Done: pairing in the engine, with one-time codes kept in memory, device tokens kept as hashes in the state, and forgetting a phone. The phone's list of messages and its smaller state, in the shell.
 2. ~~**One controller.**~~ Done: the extension makes one controller, which posts to every open page. Work in progress now outlives closing Mayfly's tab.
 3. ~~**The phone server.**~~ Done: `node:http` on loopback, with pairing, the token check, the message list and the events stream, and Serve's mapping on 38099. A forgotten phone's stream ends at the next state. Settings turns it on.
-4. ~~**The phone page.**~~ Done, and seen in Chrome at a phone's size: the apps with their lights, conversations with progress, the composer with photos scaled down, pairing from the link, the manifest, and a service worker that opens the page when Mayfly doesn't answer. Questions 3 to 6 still need an iPhone before 0.4.0.
+4. ~~**The phone page.**~~ Done, and seen in Chrome at a phone's size: the apps with their lights, conversations with progress, the composer with photos scaled down, pairing from the link, the manifest, and a service worker that opens the page when Mayfly doesn't answer. Questions 3 to 6 still need an iPhone before it's released.
 5. ~~**Settings.**~~ Done: **Make apps from my phone**, which needs phone access on and starts the page with Podman Desktop, the pairing QR code, and paired phones with **Forget**. Turning it on is the setup check: it says so when phone access is off or Tailscale won't serve the page.
 6. ~~**README.**~~ Done: how to pair and what the phone can do, in both READMEs, and the page in the architecture diagram.
