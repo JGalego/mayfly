@@ -1,4 +1,4 @@
-import { RecordedFailure, type AppView, type Engine } from "../../engine/engine.ts";
+import { RecordedFailure, type AppView, type Engine, type ServiceHealth } from "../../engine/engine.ts";
 import type { Step, Watcher } from "../../engine/step.ts";
 import { problemWithFiles, type FileData } from "../../engine/attachments.ts";
 import { onPhone } from "../../core/phone.ts";
@@ -53,14 +53,14 @@ export interface ControllerPorts {
 }
 
 // The work under way, one piece at a time, for the page to follow. The engine keeps changes to the state in order.
-type Session = ControllerPorts & { working: Progress | null; draftDue: boolean; activity: Activity[]; focused: boolean; phoneTrouble: string | null };
+type Session = ControllerPorts & { working: Progress | null; draftDue: boolean; activity: Activity[]; focused: boolean; phoneTrouble: string | null; podmanSilent: string | null };
 
 /** Who asked: Mayfly's tab on the computer, or a paired phone. */
 export type Asker = "tab" | "phone";
 
 /** Handles what the page asks for. The page is trusted with nothing: it names apps, never URLs, and sees no secret but a password the person asks to see. */
 export function createController(ports: ControllerPorts): (message: unknown, from?: Asker) => Promise<void> {
-  const session: Session = { ...ports, working: null, draftDue: false, activity: [], focused: true, phoneTrouble: null };
+  const session: Session = { ...ports, working: null, draftDue: false, activity: [], focused: true, phoneTrouble: null, podmanSilent: null };
   return async (message, from = "tab") => {
     const request = readRequest(message);
     if (request === undefined) return;
@@ -158,7 +158,7 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
     case "code":
       return sendCode(request.app, request.version, session);
     case "health":
-      return session.post({ type: "health", services: await session.engine.health() });
+      return showHealth(session);
     case "ledger":
       return session.post({ type: "ledger", calls: await session.engine.ledger() });
     case "activity":
@@ -310,9 +310,9 @@ async function run(work: Omit<Progress, "since" | "steps"> & { kind: keyof typeo
     .finally(() => {
       session.working = null;
     });
-  // Deploying runs a version that passed, and answering makes none; anything else passed if its last attempt did.
+  // Deploying runs a version that passed, and answering and restoring make none; anything else passed if its last attempt did.
   const last = app.versions.at(-1);
-  const passed = ["deploy", "ask", "rename", "start"].includes(work.kind) || last === undefined || last.problem === null;
+  const passed = ["deploy", "ask", "rename", "start", "restore"].includes(work.kind) || last === undefined || last.problem === null;
   const text = passed ? `${DONE[work.kind]} ${app.name}` : `Trial failed for ${app.name}`;
   note(session, passed ? "info" : "error", text);
   session.notify({ text, failed: !passed, seen: session.focused });
@@ -404,6 +404,8 @@ async function startEach(apps: readonly string[], session: Session): Promise<voi
       const text = `Mayfly could not start \`${app}\`: ${error instanceof Error ? error.message : String(error)}`;
       note(session, "error", text);
       await session.post({ type: "error", text });
+      // The page last heard the app was being started.
+      await showState(session);
     });
   }
 }
@@ -535,6 +537,25 @@ async function mailFor(about: MailAbout, session: Session): Promise<Mail> {
   const to = about.email.trim().toLowerCase();
   if (!app.people.includes(to)) throw new Error(`\`${app.name}\` isn't shared with \`${about.email}\``);
   return sharedMail(to, app.name, onPhone(app.url, host));
+}
+
+/** How the apps are doing. When Podman doesn't answer, none can be said to run, and why is said once. */
+async function showHealth(session: Session): Promise<void> {
+  let services: ServiceHealth[];
+  try {
+    services = await session.engine.health();
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    await session.post({ type: "health", services: [] });
+    if (text !== session.podmanSilent) {
+      note(session, "error", text);
+      await session.post({ type: "error", text });
+    }
+    session.podmanSilent = text;
+    return;
+  }
+  session.podmanSilent = null;
+  await session.post({ type: "health", services });
 }
 
 async function showState(session: Session): Promise<void> {

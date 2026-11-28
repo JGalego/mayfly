@@ -210,6 +210,15 @@ describe("the Mayfly panel's controller", () => {
     assert.equal(stateOf(posted.at(-1))?.working, null);
   });
 
+  it("says a restore worked though the app's last attempt failed", async () => {
+    const failed = { id: "v2", parent: "v1", request: "add totals", by: { kind: "model", name: "OpenAI · gpt-6.2-sol" }, attempt: 1, summary: "", problem: "crashed", spent: { input: 0, output: 0, thinking: 0 }, at: 1, lines: 0, thinkingWords: 0 } as const;
+    const { handle, notes } = setUp({ apps: [{ ...lunch, versions: [failed] }] });
+
+    await handle({ type: "restore", app: "lunch-split", id: "0a1b2c3d" });
+
+    assert.deepEqual(notes.at(-1), { text: "Restored the data of lunch-split", failed: false, seen: true });
+  });
+
   it("undoes with a backup, showing the work while it runs", async () => {
     const { handle, posted, calls } = setUp({ apps: [lunch] });
 
@@ -248,6 +257,19 @@ describe("the Mayfly panel's controller", () => {
     await handle({ type: "health" });
 
     assert.deepEqual(posted, [{ type: "health", services: [{ name: "lunch-split", kind: "app", pod: "mayfly-lunch-split", containers: [] }] }]);
+  });
+
+  it("says no app runs when Podman doesn't answer, and why only once", async () => {
+    const { handle, posted } = setUp({ apps: [lunch], healthFails: "Cannot connect to Podman" });
+
+    for (let poll = 0; poll < 3; poll++) await handle({ type: "health" });
+
+    assert.deepEqual(posted, [
+      { type: "health", services: [] },
+      { type: "error", text: "Cannot connect to Podman" },
+      { type: "health", services: [] },
+      { type: "health", services: [] },
+    ]);
   });
 
   it("keeps what it did in an activity log, and passes on a container's logs", async () => {
@@ -465,6 +487,15 @@ describe("the Mayfly panel's controller", () => {
 
     assert.deepEqual(calls, ["run again lunch", "run again notes"]);
     assert.deepEqual(posted.flatMap((m) => stateOf(m)?.working?.app ?? []), ["lunch", "notes"]);
+  });
+
+  it("shows an app it couldn't start as no longer being worked on", async () => {
+    const { handle, posted } = setUp({ apps: [lunch], running: ["lunch"], startFails: "Podman is not running." });
+
+    await handle({ type: "updated" });
+
+    assert.equal(posted.at(-2)?.type, "error");
+    assert.equal(stateOf(posted.at(-1))?.working, null);
   });
 
   it("says once what Tailscale couldn't do for the phone, and shows it while it lasts", async () => {
@@ -893,9 +924,13 @@ interface Options {
   postFails?: string[];
   /** What the private network fails to do for the phone, from the first piece of work on. */
   phoneTrouble?: string;
+  /** Why asking Podman how the apps are doing fails, as when its machine stopped. */
+  healthFails?: string;
+  /** Why starting an app for Mayfly's own reasons fails. */
+  startFails?: string;
 }
 
-function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails, phoneTrouble }: Options) {
+function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails, phoneTrouble, healthFails, startFails }: Options) {
   let phoneHost: string | null = null;
   let trouble: string | null = null;
   let phoneCreation = false;
@@ -943,7 +978,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     },
     restore: async (name, id) => {
       calls.push(`restore ${name} ${id}`);
-      return lunch;
+      return apps.find((app) => app.name === name) ?? lunch;
     },
     exportData: async () => '{"visit:1":{"count":1}}',
     star: async (name, starred) => void calls.push(`star ${name} ${starred}`),
@@ -979,6 +1014,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     runAgain: async (name) => {
       calls.push(`run again ${name}`);
       trouble = phoneTrouble ?? null;
+      if (startFails !== undefined) throw new Error(startFails);
       return lunch;
     },
     ask: async (name, question, watch = () => {}) => {
@@ -998,7 +1034,10 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     spent: async () => ({ input: 500, output: 80, thinking: 0 }),
     ledger: async () => [call],
     logs: async (pod, container) => [`2026-11-26T15:04:05Z ${pod} ${container}`],
-    health: async () => [{ name: "lunch-split", kind: "app", pod: "mayfly-lunch-split", containers: [] }],
+    health: async () => {
+      if (healthFails !== undefined) throw new Error(healthFails);
+      return [{ name: "lunch-split", kind: "app", pod: "mayfly-lunch-split", containers: [] }];
+    },
     stopped: async () => stoppedApps,
     running: async () => runningApps,
     phoneAccess: async () => phoneHost,
