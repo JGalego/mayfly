@@ -2,7 +2,7 @@
 
 Describe a small web app. Mayfly builds it and runs it on your machine in Podman, behind sign-in.
 
-![Mayfly writes a lunch-splitting app, tries it, repairs it and runs it, then changes it, answers a question about it, and shows its history, code and usage](https://raw.githubusercontent.com/JGalego/mayfly/main/assets/demo.gif)
+![Mayfly writes a lunch-splitting app, tries it, repairs it and runs it, then shows its settings: setup checks, people, models, health and logs, and usage](https://raw.githubusercontent.com/JGalego/mayfly/main/assets/demo.gif)
 
 Mayfly is a preview. Expect rough edges, and please report them in [issues](https://github.com/JGalego/mayfly/issues).
 
