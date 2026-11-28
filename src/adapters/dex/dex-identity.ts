@@ -4,11 +4,14 @@ import { mayflyName } from "../../core/names.ts";
 import { onPhone } from "../../core/phone.ts";
 import type { IdentitySource } from "../../engine/ports.ts";
 import { OWNER_ROLE, type App, type State } from "../../engine/state.ts";
-import { down, play, removeVolume } from "../podman/podman.ts";
+import { down, health, play, removeVolume } from "../podman/podman.ts";
 import { buildDex, DEX_POD, DEX_VOLUME, dexEndSession, dexSettings, PREFERRED_SIGN_IN_PORT, type DexClient, type DexUser } from "./dex.ts";
 
 /** Dex on Podman, with the owner and the people they share apps with as its users, one client per app, and the logo on its sign-in page. */
 export function dexIdentity(logo?: string): IdentitySource {
+  // What Dex last started with. The same again, while it runs, needs no new Dex, which would hash every password again and make
+  // the apps wait for it, as a deploy would each time.
+  let started: string | undefined;
   return {
     pod: DEX_POD,
     volume: DEX_VOLUME,
@@ -16,11 +19,16 @@ export function dexIdentity(logo?: string): IdentitySource {
 
     async sync(state, port) {
       const sessionKey = sessionKeyFor(state);
-      await play(await buildDex({ users: usersOf(state), clients: state.apps.map((app) => clientFor(app, state.phoneHost)), port, ...(logo === undefined ? {} : { logo }), ...(sessionKey === undefined ? {} : { sessionKey }) }));
+      const input = { users: usersOf(state), clients: state.apps.map((app) => clientFor(app, state.phoneHost)), port, ...(logo === undefined ? {} : { logo }), ...(sessionKey === undefined ? {} : { sessionKey }) };
+      const same = JSON.stringify(input);
+      if (same === started && (await running())) return;
+      await play(await buildDex(input));
+      started = same;
     },
 
     // With no app to sign in to, its sessions and keys go too, and nothing is left behind.
     async stop() {
+      started = undefined;
       await down(await buildDex({ users: [], clients: [] }));
       await removeVolume(DEX_VOLUME);
     },
@@ -29,6 +37,11 @@ export function dexIdentity(logo?: string): IdentitySource {
       return { proxy: dexSettings(clientId(app), port), endSessionUrl: dexEndSession(port) };
     },
   };
+}
+
+async function running(): Promise<boolean> {
+  const [pod] = await health([DEX_POD]);
+  return pod !== undefined && pod.containers.length > 0 && pod.containers.every((container) => container.state === "running");
 }
 
 /**
