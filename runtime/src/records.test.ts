@@ -48,5 +48,7 @@ describe("the records an app declares", () => {
     assert.equal(refusal(task!, { title: "a", done: 1, points: 1 }), "`task:` records need `done` as boolean but this one has a number");
     assert.equal(refusal(task!, { title: "a", done: true, points: 1, colour: "red" }), "`task:` records have no field `colour` so declare it in `records`");
     assert.equal(refusal(task!, ["a"]), "A record must be an object of fields");
+    // JSON keeps a hole as null, which a list of strings can't hold.
+    assert.equal(refusal(task!, { title: "a", done: true, points: 1, tags: ["a", , "d"] }), "`task:` records need `tags` as string[]? but this one has a mixed[]");
   });
 });

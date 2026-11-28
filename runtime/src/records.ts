@@ -75,7 +75,8 @@ export function refusal(kind: Kind, record: unknown): string | undefined {
 function fits({ type, list, optional }: Field, value: unknown): boolean {
   if (value === undefined || value === null) return optional;
   if (!list) return isScalar(type, value);
-  return Array.isArray(value) && value.every((item) => isScalar(type, item));
+  // Spread, as every skips a list's holes.
+  return Array.isArray(value) && [...value].every((item) => isScalar(type, item));
 }
 
 function isScalar(type: Scalar, value: unknown): boolean {
@@ -87,8 +88,8 @@ function typeOf(value: unknown): string {
   if (value === null) return "null";
   if (typeof value === "number" && !Number.isFinite(value)) return String(value);
   if (!Array.isArray(value)) return typeof value;
-  const odd = value.find((item) => typeOf(item) !== typeOf(value[0]));
-  return odd === undefined ? `${value.length === 0 ? "empty" : typeOf(value[0])}[]` : "mixed[]";
+  const [first, ...others] = new Set([...value].map(typeOf));
+  return `${others.length > 0 ? "mixed" : (first ?? "empty")}[]`;
 }
 
 function article(type: string): string {

@@ -1,8 +1,10 @@
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { kindsFrom } from "./records.ts";
 import { checkStore, copyStore, exportStore, openStore } from "./store.ts";
 
@@ -75,6 +77,18 @@ describe("an app's store", () => {
     assert.throws(() => store.set("note:1", { text: "x".repeat(1024 * 1024) }), /A record can be at most 1 MiB/);
   });
 
+  it("waits for a copy that's reading the file rather than failing the app's write", async () => {
+    const file = newFile();
+    const store = openStore(file, v1);
+    store.set("task:1", { title: "a", done: false });
+    const copy = await holding(file, "BEGIN; SELECT * FROM records", 300);
+
+    store.set("task:2", { title: "b", done: true });
+
+    await copy.ended;
+    assert.equal(store.list("task:").length, 2);
+  });
+
   // After an undo, the older version writes records that a newer one gave more fields.
   it("keeps the fields a version doesn't declare when it changes a record, and shows it only the ones it does", () => {
     const file = newFile();
@@ -119,6 +133,28 @@ describe("copying an app's store", () => {
     assert.deepEqual(openStore(to, v1).list("task:"), [{ key: "task:1", value: { title: "a", done: false } }]);
   });
 
+  it("waits for the app to finish writing rather than failing", async () => {
+    const from = newFile();
+    openStore(from, v1).set("task:1", { title: "a", done: false });
+    const write = await holding(from, `BEGIN EXCLUSIVE; INSERT INTO records VALUES ('task:2', '{"title":"b","done":true}')`, 300);
+
+    copyStore(from, newFile());
+
+    await write.ended;
+  });
+
+  it("copies a store whose last write was cut short, once the app has opened it", () => {
+    const from = newFile();
+    openStore(from, v1).set("task:1", { title: "a", done: false });
+    cutShort(from);
+
+    openStore(from, v1);
+    const to = newFile();
+    copyStore(from, to);
+
+    assert.equal(openStore(to, v1).list("task:").length, 1);
+  });
+
   it("copies nothing from an app that never kept anything", () => {
     const to = newFile();
 
@@ -148,3 +184,26 @@ describe("exporting an app's store", () => {
     assert.deepEqual(JSON.parse(written), {});
   });
 });
+
+/** Has another connection run some SQL on the file and hold its lock for a while, as a copy or the app does. Resolves once it holds it. */
+async function holding(file: string, sql: string, ms: number): Promise<{ readonly ended: Promise<void> }> {
+  const code = `
+    const { DatabaseSync } = require("node:sqlite");
+    const { parentPort, workerData } = require("node:worker_threads");
+    const db = new DatabaseSync(workerData.file);
+    db.exec(workerData.sql);
+    parentPort.postMessage("held");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, workerData.ms);
+    db.exec("COMMIT");
+  `;
+  const worker = new Worker(code, { eval: true, workerData: { file, sql, ms } });
+  const ended = new Promise<void>((resolve, reject) => worker.once("exit", () => resolve()).once("error", reject));
+  await new Promise((resolve) => worker.once("message", resolve));
+  return { ended };
+}
+
+/** Kills a process in the middle of a write too big for its cache, which leaves a journal only a writer can roll back. */
+function cutShort(file: string): void {
+  const code = `const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync(${JSON.stringify(file)}); db.exec("PRAGMA cache_size = 1; BEGIN"); const put = db.prepare("INSERT INTO records VALUES (?, ?)"); for (let i = 0; i < 200; i++) put.run("task:x" + i, "x".repeat(4000)); process.kill(process.pid, "SIGKILL");`;
+  assert.equal(spawnSync(process.execPath, ["--eval", code]).signal, "SIGKILL");
+}

@@ -7,6 +7,8 @@ export const DATA_FILE = "/data/app.db";
 
 const ONE_MEGABYTE = 1024 * 1024;
 const MAX_BYTES = 100 * 1000 * 1000;
+// How long a connection waits for another to let go of the file: Mayfly's copies and the app's writes each hold it briefly.
+const BUSY_MS = 5_000;
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -42,10 +44,14 @@ interface Statements {
   readonly from: StatementSync;
 }
 
-/** The store of an app that declares these kinds. The file opens on first use, so an app that keeps nothing needs none. */
+/**
+ * The store of an app that declares these kinds. A file that exists opens now, which rolls back a write cut short so Mayfly can
+ * copy it. Otherwise the file opens on first use, so an app that keeps nothing needs none.
+ */
 export function openStore(file: string, kinds: readonly Kind[]): Store {
   let statements: Statements | undefined;
   const db = (): Statements => (statements ??= open(file));
+  if (existsSync(file)) db();
   const kindOf = (key: string): Kind => {
     const kind = kindFor(kinds, key);
     if (kind === undefined) throw new Error(`\`${key}\` belongs to no kind in \`records\` so declare its prefix there`);
@@ -91,7 +97,7 @@ export function openStore(file: string, kinds: readonly Kind[]): Store {
 export function checkStore(file: string, kinds: readonly Kind[]): Report {
   const counted = new Map<string, CountedMisfit>();
   if (existsSync(file)) {
-    const db = new DatabaseSync(file, { readOnly: true });
+    const db = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MS });
     for (const row of db.prepare("SELECT key, value FROM records").iterate() as Iterable<{ key: string; value: string }>) {
       const kind = kindFor(kinds, row.key);
       if (kind === undefined) continue;
@@ -108,7 +114,7 @@ export function checkStore(file: string, kinds: readonly Kind[]): Report {
 /** Copies a store as it is at this moment, even while the app writes to it. A store never opened copies to nothing. */
 export function copyStore(from: string, to: string): void {
   if (!existsSync(from)) return;
-  const db = new DatabaseSync(from, { readOnly: true });
+  const db = new DatabaseSync(from, { readOnly: true, timeout: BUSY_MS });
   db.prepare("VACUUM INTO ?").run(to);
   db.close();
 }
@@ -117,7 +123,7 @@ export function copyStore(from: string, to: string): void {
 export function exportStore(file: string, write: (chunk: string) => void): void {
   write("{");
   if (existsSync(file)) {
-    const db = new DatabaseSync(file, { readOnly: true });
+    const db = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MS });
     let first = true;
     // The store keeps each record as JSON already.
     for (const row of db.prepare("SELECT key, value FROM records ORDER BY key").iterate() as Iterable<{ key: string; value: string }>) {
@@ -130,7 +136,7 @@ export function exportStore(file: string, write: (chunk: string) => void): void 
 }
 
 function open(file: string): Statements {
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(file, { timeout: BUSY_MS });
   db.exec("CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
   // SQLite refuses to grow the file past this, which keeps one app from filling the disk through its store.
   const { page_size: pageSize } = db.prepare("PRAGMA page_size").get() as { page_size: number };
