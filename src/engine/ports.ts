@@ -43,6 +43,8 @@ export interface ContainerHealth {
   /** Podman's own summary, such as "Up 5 minutes". */
   readonly status: string;
   readonly restarts: number;
+  /** The image it runs, such as `localhost/mayfly-app-lunch:1a2b3c4d5e6f`. */
+  readonly image: string;
   /** What its health check last found, for a container that has one. */
   readonly health?: "starting" | "healthy" | "unhealthy";
 }

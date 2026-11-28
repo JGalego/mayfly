@@ -737,9 +737,11 @@ describe("an app that keeps data", () => {
     assert.equal(volumes.get("mayfly-notes-data"), "{}");
   });
 
-  it("tries the version on its records before Start runs it, as they may have changed since its trial", async () => {
-    const { engine, deployed, triedOn } = setUp([reply("notes")], [keeps, misfits]);
+  it("tries a version that never started on its records before Start runs it, as they may have changed since its trial", async () => {
+    const { engine, deployed, triedOn, deployFailures } = setUp([reply("notes"), reply("notes", "", "export default 2;")], [keeps, keeps, misfits]);
     await engine.create("keep notes");
+    deployFailures.push("Stop the program using port 18100 and try again");
+    await assert.rejects(engine.change("notes", "add tags"), RecordedFailure);
 
     await assert.rejects(engine.start("notes"), RecordedFailure);
 
@@ -756,6 +758,19 @@ describe("an app that keeps data", () => {
     await engine.runAgain("gone");
 
     assert.deepEqual(triedOn, [null, null, "mayfly-gone-data"]);
+  });
+
+  it("tries a version that never started on its records before any rerun runs it, and leaves it down when they don't fit", async () => {
+    const { engine, deployed, triedOn, deployFailures } = setUp([reply("notes"), reply("notes", "", "export default 2;")], [keeps, keeps, misfits]);
+    await engine.create("keep notes");
+    deployFailures.push("Stop the program using port 18100 and try again");
+    await assert.rejects(engine.change("notes", "add tags"), RecordedFailure);
+    const before = deployed.length;
+
+    await engine.turnOnPhone();
+
+    assert.equal(triedOn.at(-1), "mayfly-notes-data");
+    assert.equal(deployed.length, before);
   });
 
   it("copies nothing when an app that keeps none is renamed", async () => {
@@ -1323,17 +1338,24 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
       return { text: next, thinking: "", usage: COST };
     },
   });
-  let builds = 0;
   /** Whose records each trial ran on, or null for none. */
   const triedOn: (string | null)[] = [];
   const builder: Builder = {
-    build: async (name) => `localhost/mayfly-app-${name}:${++builds}`,
+    // Tagged by the code, as Podman's builder does.
+    build: async (name, routes) => `localhost/mayfly-app-${name}:${createHash("sha256").update(routes).digest("hex").slice(0, 12)}`,
     trial: async (_image, records) => (triedOn.push(records), trials.shift() ?? passed),
     forget: async (name) => void forgotten.push(name),
   };
   const observer: Observer = {
     logs: async (pod, container) => (logged.length > 0 ? logged : [`2026-11-26T15:04:05Z ${pod} ${container}`]),
-    health: async (pods) => pods.filter((pod) => pod !== "mayfly-gone").map((pod) => ({ pod, containers: [{ name: "app", state: "running", status: "Up", restarts: 0 }] })),
+    // Each pod runs what its last deploy that went through gave it.
+    health: async (pods) =>
+      pods
+        .filter((pod) => pod !== "mayfly-gone")
+        .map((pod) => {
+          const image = deployed.findLast((objects) => objects.some((o) => o.kind === "Pod" && o.metadata.name === pod))?.find((o): o is Pod => o.kind === "Pod")?.spec.containers.find((c) => c.name === "app")?.image;
+          return { pod, containers: [{ name: "app", state: "running", status: "Up", restarts: 0, image: image ?? "none" }] };
+        }),
   };
   // Attached files, kept by their hash.
   const kept = new Map<string, Uint8Array>();

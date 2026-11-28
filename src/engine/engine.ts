@@ -249,9 +249,34 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     }
   }
 
-  async function stillRuns(name: string): Promise<boolean> {
+  /**
+   * Builds a version to run again, in case its image is gone. One that keeps data, and that Podman doesn't run now, is tried
+   * on the records first: those the version before wrote after its trial were never checked against it.
+   */
+  async function builtToRun(app: App, version: NonNullable<ReturnType<typeof runningVersion>>, watch: Watcher = UNWATCHED): Promise<string> {
+    const image = await builder.build(app.name, version.routes);
+    if (app.keepsData !== true || version.keepsData !== true || (await runsNow(app.name, image))) return image;
+    watch({ kind: "trying" });
+    const trial = await builder.trial(image, dataVolumeName(app.name));
+    if (!trial.ok) throw new TrialFailed(trial.problem);
+    return image;
+  }
+
+  /** Whether Podman runs this image for the app now, every container up. A tag is the code's hash, the same under any name. */
+  async function runsNow(name: string, image: string): Promise<boolean> {
     const [pod] = await observer.health([mayflyName(name)]);
-    return pod !== undefined && runs(pod);
+    return pod !== undefined && runs(pod) && pod.containers.some((container) => container.name === "app" && tagOf(container.image) === tagOf(image));
+  }
+
+  /** Runs an app again on its version, if it has one. A version its records don't fit stays down, and Start says why. */
+  async function rerun(state: State, app: App): Promise<void> {
+    const running = runningVersion(app);
+    if (running === undefined) return;
+    try {
+      await runApp(state, app, await builtToRun(app, running));
+    } catch (error) {
+      if (!(error instanceof TrialFailed)) throw error;
+    }
   }
 
   /** Runs the running version again. What the person said to start it joins the conversation, and Mayfly's own runs leave it as it was. */
@@ -261,15 +286,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const app = existingApp(state, name);
     const running = runningVersion(app);
     if (running === undefined) throw new Error(`\`${name}\` has no deployed version to start`);
-    // Built again, as when deploying, in case its image is gone; it passed its trial when it was made.
     watch({ kind: "building" });
-    const image = await builder.build(name, running.routes);
-    // Records written after its trial, by the version before, were never checked. An app Podman still runs wrote its own.
-    if (app.keepsData === true && running.keepsData === true && !(said === undefined && (await stillRuns(name)))) {
-      watch({ kind: "trying" });
-      const trial = await builder.trial(image, dataVolumeName(name));
-      if (!trial.ok) throw new Error(trial.problem);
-    }
+    const image = await builtToRun(app, running, watch);
     watch({ kind: "deploying" });
     const ready = await signInAndRun(state, app, image);
     if (said === undefined) {
@@ -603,21 +621,14 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const ready = peopleChanged ? await syncSignIn(state) : state;
     // Moving sign-in ran every app again already.
     if (ready === state) {
-      for (const app of state.apps) {
-        const running = runningVersion(app);
-        if (apps.includes(app.name) && running !== undefined) await runApp(ready, app, await builder.build(app.name, running.routes));
-      }
+      for (const app of state.apps) if (apps.includes(app.name)) await rerun(ready, app);
     }
     await store.save(ready);
   }
 
   /** Runs every app that has a version to run again, with or without its phone door as the state says. */
   async function runApps(state: State): Promise<void> {
-    for (const app of state.apps) {
-      const running = runningVersion(app);
-      // Built again, as when starting it, in case its image is gone.
-      if (running !== undefined) await runApp(state, app, await builder.build(app.name, running.routes));
-    }
+    for (const app of state.apps) await rerun(state, app);
   }
 
   /** Runs sign-in and every app with a version to run again, and returns the state, which says where sign-in ended up. */
@@ -1024,6 +1035,14 @@ function sharedWith(state: State, email: string): string[] {
 /** Whether any app has a version deployed. */
 function anyRunning(state: State): boolean {
   return state.apps.some((app) => app.head !== null);
+}
+
+/** A version that failed its trial on the records before running again. */
+class TrialFailed extends Error {}
+
+/** The tag of an image, which for an app's is the hash of its code. */
+function tagOf(image: string): string {
+  return image.slice(image.lastIndexOf(":") + 1);
 }
 
 /** Records a version doesn't fit, and the backup to offer instead, if there's one. */

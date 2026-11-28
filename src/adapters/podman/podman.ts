@@ -24,6 +24,7 @@ interface Listed {
   readonly State: string;
   readonly Status: string;
   readonly Restarts: number;
+  readonly Image: string;
 }
 
 /** How the named pods' containers are doing, leaving out each pod's infra container, which only holds it together. */
@@ -57,10 +58,10 @@ export async function imageExists(image: string): Promise<boolean> {
 // Podman tells what a health check found only in its summary: "Up 5 minutes (healthy)".
 const VERDICT = /\((starting|healthy|unhealthy)\)$/;
 
-function containerHealth(pod: string, { Names, State, Status, Restarts }: Listed): ContainerHealth {
+function containerHealth(pod: string, { Names, State, Status, Restarts, Image }: Listed): ContainerHealth {
   const name = (Names[0] ?? "").replace(`${pod}-`, "");
   const verdict = VERDICT.exec(Status)?.[1] as ContainerHealth["health"];
-  return { name, state: State, status: Status, restarts: Restarts, ...(verdict === undefined ? {} : { health: verdict }) };
+  return { name, state: State, status: Status, restarts: Restarts, image: Image, ...(verdict === undefined ? {} : { health: verdict }) };
 }
 
 /** Creates the objects' pods and secrets, replacing any that already exist. */
