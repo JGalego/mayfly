@@ -28,7 +28,7 @@
       <header id="app-header" class="page-header" hidden>
         <h1 id="app-name"></h1>
         <div class="app-actions">
-          <button id="remove-app" class="secondary destructive" type="button">Remove</button>
+          <button id="remove-app" class="secondary destructive" type="button" data-icon="trash">Remove</button>
           <div class="popover-anchor">
             <button id="show-sign-in" class="secondary" type="button" aria-expanded="false" aria-controls="sign-in-popover" data-icon="key">Sign-in details</button>
             <div id="sign-in-popover" class="popover sign-in" hidden>
@@ -73,20 +73,20 @@
           <div id="thread-find" class="find-bar thread-find" role="search" hidden>
             <input id="thread-find-text" type="text" placeholder="Find in this conversation" aria-label="Find in this conversation">
             <span id="thread-find-count" class="quiet" aria-live="polite"></span>
-            <button id="thread-find-previous" class="quiet-button" type="button" aria-label="Earlier match" title="Earlier match (Shift+Enter)">↑</button>
-            <button id="thread-find-next" class="quiet-button" type="button" aria-label="Later match" title="Later match (Enter)">↓</button>
+            <button id="thread-find-previous" class="quiet-button" type="button" aria-label="Earlier match" title="Earlier match (Shift+Enter)" data-icon="up"></button>
+            <button id="thread-find-next" class="quiet-button" type="button" aria-label="Later match" title="Later match (Enter)" data-icon="down"></button>
             <button id="thread-find-close" class="quiet-button" type="button" aria-label="Close find" title="Close (Esc)" data-icon="close"></button>
           </div>
           <section id="welcome">
             <img src="logo.svg" alt="" class="hero">
             <h1>What will you build today?</h1>
-            <p id="key-hint" class="quiet" hidden><span id="key-hint-text"></span> <button id="add-key" class="link" type="button">Add it</button></p>
+            <p id="key-hint" class="quiet" hidden><span id="key-hint-text"></span> <button id="add-key" class="secondary" type="button" data-icon="plus">Add it</button></p>
             <ul id="examples" aria-label="Examples"></ul>
           </section>
           <ol id="turns"></ol>
           <div id="history" role="tabpanel" aria-labelledby="tab-history" hidden></div>
           <div id="logs-tab" role="tabpanel" aria-labelledby="tab-logs" hidden>
-            <ul id="app-health" class="health-list"></ul>
+            <ul id="app-health" class="health-list" aria-label="This app"></ul>
             <div id="app-logs"></div>
           </div>
           <div id="data-tab" role="tabpanel" aria-labelledby="tab-data" hidden></div>
@@ -94,7 +94,7 @@
             <div id="code-reading">
               <div class="code-head">
                 <p id="code-caption" class="quiet"></p>
-                <button id="edit-code" class="primary" type="button">Edit</button>
+                <button id="edit-code" class="primary" type="button" data-icon="pencil">Edit</button>
               </div>
               <div id="code-current"></div>
             </div>
@@ -110,11 +110,11 @@
                 <div id="find-bar" class="find-bar" role="search" hidden>
                   <input id="find-text" type="text" placeholder="Find" aria-label="Find in routes.ts" spellcheck="false">
                   <span id="find-count" class="quiet" aria-live="polite"></span>
-                  <button id="find-previous" class="quiet-button" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
-                  <button id="find-next" class="quiet-button" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
+                  <button id="find-previous" class="quiet-button" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)" data-icon="up"></button>
+                  <button id="find-next" class="quiet-button" type="button" aria-label="Next match" title="Next match (Enter)" data-icon="down"></button>
                   <input id="replace-text" type="text" placeholder="Replace with" aria-label="Replace with" spellcheck="false">
-                  <button id="replace-one" class="quiet-button" type="button">Replace</button>
-                  <button id="replace-all" class="quiet-button" type="button">Replace all</button>
+                  <button id="replace-one" class="quiet-button" type="button" data-icon="replace">Replace</button>
+                  <button id="replace-all" class="quiet-button" type="button" data-icon="replace">Replace all</button>
                   <button id="find-close" class="quiet-button" type="button" aria-label="Close find" title="Close (Esc)" data-icon="close"></button>
                 </div>
                 <div class="code-input">
@@ -127,8 +127,8 @@
                 <div id="editor-status" class="editor-status" hidden></div>
                 <input id="code-message" type="text" maxlength="200" placeholder="Version note (optional)" aria-label="Version note">
                 <div class="editor-actions">
-                  <button id="close-editor" class="quiet-button" type="button">Close</button>
-                  <button id="save-edit" class="secondary" type="submit">Save</button>
+                  <button id="close-editor" class="quiet-button" type="button" data-icon="close">Close</button>
+                  <button id="save-edit" class="secondary" type="submit" data-icon="check">Save</button>
                   <button id="deploy-edit" class="primary" type="button" data-icon="rocket">Deploy</button>
                 </div>
               </div>
@@ -191,7 +191,7 @@
           <section>
             <div class="section-head">
               <h2>Setup checks</h2>
-              <button id="run-doctor" class="secondary" type="button">Check again</button>
+              <button id="run-doctor" class="secondary" type="button" data-icon="refresh">Check again</button>
             </div>
             <ul id="doctor" class="checks"></ul>
           </section>
@@ -229,8 +229,8 @@
               <input id="mail-from" type="email" autocomplete="off" spellcheck="false" placeholder="Same as the username" aria-describedby="mail-from-hint">
               <p id="mail-from-hint" class="hint">The address people see the email come from</p>
               <div class="editor-actions">
-                <button id="cancel-mail" class="quiet-button" type="button">Cancel</button>
-                <button id="save-mail" class="primary" type="submit">Save</button>
+                <button id="cancel-mail" class="quiet-button" type="button" data-icon="close">Cancel</button>
+                <button id="save-mail" class="primary" type="submit" data-icon="check">Save</button>
               </div>
             </form>
           </section>
@@ -263,8 +263,8 @@
               <input id="api-key" type="password" autocomplete="off" aria-describedby="api-key-hint">
               <p id="api-key-hint" class="hint">Kept in Podman Desktop's secret storage and sent only to this endpoint</p>
               <div class="editor-actions">
-                <button id="cancel-model" class="quiet-button" type="button">Cancel</button>
-                <button class="primary" type="submit">Save</button>
+                <button id="cancel-model" class="quiet-button" type="button" data-icon="close">Cancel</button>
+                <button class="primary" type="submit" data-icon="check">Save</button>
               </div>
             </form>
           </section>
@@ -273,10 +273,9 @@
           <section>
             <div class="section-head">
               <h2>Health</h2>
-              <button id="refresh-health" class="secondary" type="button">Refresh</button>
+              <button id="refresh-health" class="secondary" type="button" data-icon="refresh">Refresh</button>
             </div>
-            <p class="hint">Container status for apps and the sign-in service</p>
-            <ul id="health" class="health-list"></ul>
+            <ul id="health" class="health-list" aria-label="Apps and sign-in"></ul>
           </section>
           <div id="settings-logs"></div>
         </div>
@@ -300,9 +299,9 @@
         <h2 id="remove-title">Remove this app?</h2>
         <p id="remove-what"></p>
         <div class="editor-actions">
-          <button id="export-before-remove" type="button" class="quiet-button" hidden>Export data</button>
-          <button value="keep" class="quiet-button" autofocus>Cancel</button>
-          <button id="confirm-remove" value="remove" class="danger">Remove</button>
+          <button id="export-before-remove" type="button" class="quiet-button" data-icon="download" hidden>Export data</button>
+          <button value="keep" class="quiet-button" autofocus data-icon="close">Cancel</button>
+          <button id="confirm-remove" value="remove" class="danger" data-icon="trash">Remove</button>
         </div>
       </form>
     </dialog>
@@ -311,7 +310,7 @@
         <h2 id="email-title"></h2>
         <p id="email-text"></p>
         <div class="editor-actions">
-          <button value="skip" class="quiet-button">Not now</button>
+          <button value="skip" class="quiet-button" data-icon="close">Not now</button>
           <button id="email-go" value="email" class="primary with-icon" autofocus></button>
         </div>
       </form>
@@ -321,8 +320,8 @@
         <h2 id="discard-title">Discard your changes?</h2>
         <p>Unsaved edits to <code class="name-chip">routes.ts</code> will be lost</p>
         <div class="editor-actions">
-          <button value="keep" class="quiet-button" autofocus>Keep editing</button>
-          <button value="discard" class="danger">Discard</button>
+          <button value="keep" class="quiet-button" autofocus data-icon="pencil">Keep editing</button>
+          <button value="discard" class="danger" data-icon="trash">Discard</button>
         </div>
       </form>
     </dialog>
@@ -331,8 +330,8 @@
         <h2 id="rename-title"></h2>
         <p>The address stays the same but people sign in again</p>
         <div class="editor-actions">
-          <button value="keep" class="quiet-button" autofocus>Cancel</button>
-          <button value="rename" class="primary">Rename &amp; redeploy</button>
+          <button value="keep" class="quiet-button" autofocus data-icon="close">Cancel</button>
+          <button value="rename" class="primary" data-icon="pencil">Rename &amp; redeploy</button>
         </div>
       </form>
     </dialog>
@@ -342,8 +341,8 @@
         <div id="deploy-changes"></div>
         <p id="deploy-note" class="deploy-note quiet"></p>
         <div class="editor-actions">
-          <button value="keep" class="quiet-button" autofocus>Cancel</button>
-          <button id="confirm-deploy" value="deploy" class="primary">Deploy</button>
+          <button value="keep" class="quiet-button" autofocus data-icon="close">Cancel</button>
+          <button id="confirm-deploy" value="deploy" class="primary" data-icon="rocket">Deploy</button>
         </div>
       </form>
     </dialog>

@@ -18,7 +18,7 @@ import { parse, suggestions, type Command } from "./commands.ts";
 import { nameChip, withChips } from "./chips.ts";
 import { filesOf, pendingView, spinner, turn, turnItem, type Speaking } from "./turns.ts";
 import { doctorView } from "./doctor-view.ts";
-import { healthView } from "./health.ts";
+import { healthRows } from "./health.ts";
 import { lightFor, type Light } from "./lights.ts";
 import { ledgerView } from "./ledger-view.ts";
 import { logViewer } from "./logs.ts";
@@ -393,8 +393,9 @@ function send(): void {
 function exampleItem(text: string): HTMLLIElement {
   const control = document.createElement("button");
   control.type = "button";
-  control.className = "example";
-  control.textContent = text;
+  control.className = "example with-icon";
+  // Into the composer, to send as it is or change first.
+  control.append(icon("pencil"), text);
   control.addEventListener("click", () => {
     setRequest(text);
     request.focus();
@@ -443,8 +444,8 @@ function copySignIn(what: "email" | "password"): void {
 /** For developers: how the app is running, and what its containers wrote. */
 function renderAppLogs(app: AppView): void {
   const mine = health?.filter((service) => service.kind === "app" && service.name === app.name);
-  element("app-health").replaceChildren(...healthView(mine));
   appLogs.offer(mine ?? []);
+  element("app-health").replaceChildren(...healthRows(mine, { chosen: appLogs.chosen(), choose: (pod) => (appLogs.choose(pod), render()), activity: false }));
   if (appLogsShown === app.name) return;
   appLogsShown = app.name;
   appLogs.ask();
@@ -688,7 +689,7 @@ function removeApp(): void {
   let left = REMOVE_WAIT_S;
   const count = (): void => {
     confirm.disabled = left > 0;
-    confirm.replaceChildren("Remove ", nameChip(name), left > 0 ? ` (${left})` : "");
+    confirm.replaceChildren(icon("trash"), "Remove ", nameChip(name), left > 0 ? ` (${left})` : "");
   };
   count();
   const tick = window.setInterval(() => {
@@ -790,7 +791,7 @@ function renderPhoneCreation({ phoneHost, phoneCreation, phones }: State): void 
 }
 
 function pairedPhone({ id, name, pairedAt }: PhoneView): HTMLLIElement {
-  const forget = h("button", "secondary destructive", "Forget");
+  const forget = h("button", "secondary destructive with-icon", icon("trash"), "Forget");
   forget.type = "button";
   forget.addEventListener("click", () => post({ type: "forget-phone", id }));
   const facts = h("div", "person-facts", h("span", "person-email", name), h("span", "quiet", `Paired ${new Date(pairedAt).toLocaleDateString()}`));
@@ -833,7 +834,7 @@ function renderSettings(current: State, wanted: SettingsTab): void {
   renderPeople(current.owner, current.people, current.phoneHost !== null, current.mail?.from ?? null);
   renderMail(current.mail, post, () => render());
   element("doctor").replaceChildren(...doctorView(examination?.ready));
-  element("health").replaceChildren(...healthView(health));
+  element("health").replaceChildren(...healthRows(health, { chosen: settingsLogs.chosen(), choose: (pod) => (settingsLogs.choose(pod), render()), activity: true }));
   ledger.show(calls, { spent: current.spent, apps: current.apps.map((app) => app.name) });
 }
 

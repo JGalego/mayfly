@@ -1,21 +1,24 @@
 import type { ServiceHealth } from "../../../engine/engine.ts";
 import type { Activity, FromUi } from "../messages.ts";
 import { h } from "./dom.ts";
+import { ACTIVITY } from "./health.ts";
+import { icon, type IconName } from "./icons.ts";
 import { matches, parseLogLine, type Level, type LogLine } from "./log-lines.ts";
 
-// Mayfly's own activity, picked like any container's logs.
-const MAYFLY = "mayfly";
+// What each of a pod's containers does: the app, the proxies in front of it, and sign-in.
+const CONTAINER_ICONS: Readonly<Record<string, IconName>> = { app: "code", "auth-proxy": "key", "phone-door": "phone", dex: "users" };
 
+// The least serious level shown: each takes in those above it.
 const LEVELS: readonly [Level, string][] = [
   ["debug", "Everything"],
-  ["info", "Info and up"],
-  ["warn", "Warnings and errors"],
-  ["error", "Errors only"],
+  ["info", "Info"],
+  ["warn", "Warnings"],
+  ["error", "Errors"],
 ];
 
 const AGES: readonly [number, string][] = [
   [0, "Any time"],
-  [300_000, "Last 5 minutes"],
+  [300_000, "Last 5 min"],
   [3_600_000, "Last hour"],
   [86_400_000, "Last day"],
 ];
@@ -23,8 +26,11 @@ const AGES: readonly [number, string][] = [
 /** A log reader: whose logs, how serious, how recent, containing what, and room to read them all. */
 export interface LogViewer {
   readonly element: HTMLElement;
-  /** Offers each container of these services, and Mayfly's activity when the viewer has it, keeping the one chosen. */
+  /** The services whose logs it can show. With none chosen yet, it shows the first that needs a look, or the first. */
   offer(services: readonly ServiceHealth[]): void;
+  /** Shows a service's logs, its app's first, or with the activity, what Mayfly did. */
+  choose(pod: string): void;
+  chosen(): string | undefined;
   ask(): void;
   receiveLogs(pod: string, container: string, lines: readonly string[]): void;
   receiveActivity(entries: readonly Activity[]): void;
@@ -32,29 +38,34 @@ export interface LogViewer {
 
 export function logViewer(post: (message: FromUi) => void, { activity }: { activity: boolean }): LogViewer {
   let lines: readonly LogLine[] | undefined;
-  const source = h("select", "log-source");
+  let services: readonly ServiceHealth[] = [];
+  let pod: string | undefined;
+  let container: string | undefined;
+  const title = h("h2", "", "Logs");
+  const containers = h("div", "segmented");
   const level = select(LEVELS, "info");
   const since = select(AGES, 3_600_000);
   const search = h("input", "log-search");
   const count = h("p", "quiet log-count");
   const list = h("ol", "log-lines");
-  const refresh = button("Refresh");
-  const expand = button("Expand");
+  const refresh = button("refresh", "Refresh");
+  const expand = button("expand", "Expand");
   const element = h(
     "section",
     "log-viewer",
-    h("div", "section-head", h("h2", "", "Logs"), h("div", "", refresh, expand)),
-    h("div", "log-controls", source, level, since, search),
+    h("div", "section-head", title, h("div", "", refresh, expand)),
+    containers,
+    h("div", "log-controls", search, level, since),
     count,
     list,
   );
-  source.setAttribute("aria-label", "Log source");
+  containers.setAttribute("role", "group");
+  containers.setAttribute("aria-label", "Container");
   level.setAttribute("aria-label", "Minimum log level");
   since.setAttribute("aria-label", "Time range");
   search.type = "search";
   search.placeholder = "Find…";
   search.setAttribute("aria-label", "Search logs");
-  if (activity) source.append(new Option("Mayfly activity", MAYFLY));
 
   const show = (): void => {
     const age = Number(since.value);
@@ -68,19 +79,45 @@ export function logViewer(post: (message: FromUi) => void, { activity }: { activ
   const ask = (): void => {
     lines = undefined;
     show();
-    if (source.value === MAYFLY) return post({ type: "activity" });
-    const [pod = "", container = ""] = source.value.split("/");
-    if (pod !== "") post({ type: "logs", pod, container });
+    if (pod === ACTIVITY) return post({ type: "activity" });
+    if (pod !== undefined && container !== undefined) post({ type: "logs", pod, container });
+  };
+  // Whose logs these are, and a switch between its containers when it has more than one.
+  const label = (): void => {
+    const service = services.find((candidate) => candidate.pod === pod);
+    title.replaceChildren("Logs", ...(pod === ACTIVITY ? [h("span", "log-of", "Mayfly")] : service === undefined ? [] : [h("span", "log-of", service.name)]));
+    // The app's own first: it's what's read most.
+    const names = (service?.containers.map((candidate) => candidate.name) ?? []).sort((a, b) => Number(b === "app") - Number(a === "app"));
+    containers.hidden = names.length < 2;
+    containers.replaceChildren(
+      ...names.map((name) => {
+        const pick = h("button", "with-icon", icon(CONTAINER_ICONS[name] ?? "logs"), name);
+        pick.type = "button";
+        pick.setAttribute("aria-pressed", String(name === container));
+        pick.addEventListener("click", () => {
+          container = name;
+          label();
+          ask();
+        });
+        return pick;
+      }),
+    );
+  };
+  const choose = (chosen: string): void => {
+    const service = services.find((candidate) => candidate.pod === chosen);
+    pod = chosen;
+    container = service?.containers.find((candidate) => candidate.name === "app")?.name ?? service?.containers[0]?.name;
+    label();
+    ask();
   };
   // Expanded, the logs fill the page for reading a lot of them, until closed.
   const setExpanded = (expanded: boolean): void => {
     element.classList.toggle("expanded", expanded);
-    expand.textContent = expanded ? "Close" : "Expand";
+    expand.replaceChildren(icon(expanded ? "close" : "expand"), expanded ? "Close" : "Expand");
     expand.setAttribute("aria-expanded", String(expanded));
     show();
   };
 
-  source.addEventListener("change", ask);
   for (const filter of [level, since]) filter.addEventListener("change", show);
   search.addEventListener("input", show);
   refresh.addEventListener("click", ask);
@@ -90,23 +127,25 @@ export function logViewer(post: (message: FromUi) => void, { activity }: { activ
   return {
     element,
     ask,
-    offer(services) {
-      const chosen = source.value;
-      const before = source.value;
-      const containers = services.flatMap((service) => service.containers.map((container) => new Option(`${service.name} · ${container.name}`, `${service.pod}/${container.name}`)));
-      source.replaceChildren(...(activity ? [new Option("Mayfly activity", MAYFLY)] : []), ...containers);
-      if ([...source.options].some((option) => option.value === chosen)) source.value = chosen;
-      // Containers turning up for the first time are worth reading straight away.
-      if (before === "" && source.value !== "") ask();
+    choose,
+    chosen: () => pod,
+    offer(offered) {
+      services = offered;
+      const kept = pod === ACTIVITY || services.some((service) => service.pod === pod);
+      if (kept) return label();
+      // The first to read is the one that needs a look.
+      const first = services.find((service) => service.containers.some((candidate) => candidate.state !== "running" || candidate.restarts > 0 || candidate.health === "unhealthy")) ?? services[0];
+      if (first !== undefined) choose(first.pod);
+      else if (activity) choose(ACTIVITY);
     },
     // Each viewer takes only the logs it asked for.
-    receiveLogs(pod, container, raw) {
-      if (source.value !== `${pod}/${container}`) return;
+    receiveLogs(from, of, raw) {
+      if (pod !== from || container !== of) return;
       lines = raw.map(parseLogLine);
       show();
     },
     receiveActivity(entries) {
-      if (source.value !== MAYFLY) return;
+      if (pod !== ACTIVITY) return;
       lines = entries.map(({ at, level: severity, text }) => ({ at: new Date(at).toISOString(), level: severity, text, extra: "" }));
       show();
     },
@@ -119,8 +158,8 @@ function select<T extends string | number>(options: readonly [T, string][], chos
   return field;
 }
 
-function button(label: string): HTMLButtonElement {
-  const control = h("button", "secondary", label);
+function button(name: IconName, label: string): HTMLButtonElement {
+  const control = h("button", "secondary with-icon", icon(name), label);
   control.type = "button";
   return control;
 }

@@ -41,7 +41,7 @@ function appCounts(state: State, health: readonly ServiceHealth[] | undefined): 
     const many = colours.filter((c) => c === colour).length;
     return many === 0 ? [] : [{ colour, said: `${many} ${word}`, many }];
   });
-  if (counted.length === 0) return { shown: [document.createTextNode("No apps yet")], said: "" };
+  if (counted.length === 0) return { shown: [h("span", "status-count", h("span", "light grey"), "No apps yet")], said: "" };
   const said = counted.map((count) => count.said).join(", ");
   const shown = counted.map(({ colour, said: words, many }) => {
     const count = h("span", "status-count", h("span", `light ${colour}`), String(many));

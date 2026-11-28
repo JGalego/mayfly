@@ -3,6 +3,7 @@ import type { FromUi, ModelView, ToUi } from "../messages.ts";
 import { isProvider, PROVIDERS } from "../settings.ts";
 import { findingMark } from "./doctor-view.ts";
 import { focusKeys, h, keepTime } from "./dom.ts";
+import { icon, type IconName } from "./icons.ts";
 
 type State = Extract<ToUi, { type: "state" }>;
 
@@ -77,12 +78,12 @@ function modelCard(model: ModelView, isDefault: boolean, check: HTMLElement[], p
   const facts = h("p", "quiet model-where", [...(model.name === undefined ? [] : [model.model]), where].join(" · "));
   facts.title = model.provider === "openai" ? where : model.baseUrl;
   const actions = [
-    ...(isDefault ? [] : [button("Make default", () => post({ type: "default-model", id: model.id }))]),
-    button("Change", () => {
+    ...(isDefault ? [] : [button("star", "Make default", () => post({ type: "default-model", id: model.id }))]),
+    button("pencil", "Change", () => {
       openForm(model);
       redraw();
     }),
-    ...(isDefault ? [] : [button("Remove", () => post({ type: "remove-model", id: model.id }), true)]),
+    ...(isDefault ? [] : [button("trash", "Remove", () => post({ type: "remove-model", id: model.id }), true)]),
   ];
   return h("li", "model-card", monogram(where), h("div", "model-facts", name, facts, ...check), focusKeys(h("div", "model-actions", ...actions), `model:${model.id}`));
 }
@@ -100,14 +101,19 @@ function hostOf(url: string): string {
   return URL.canParse(url) ? new URL(url).host : url;
 }
 
+// A word for how the model fared. Why, when it didn't, shows on hover.
+const FARED: Record<ModelCheck["status"], string> = { pass: "Ready", warn: "Not listed", fail: "Not working" };
+
 function keyCheck(model: ModelView, checks: readonly ModelCheck[] | undefined): HTMLElement[] {
   const check = checks?.find(({ id }) => id === model.id);
   if (check === undefined) return [h("p", "model-check quiet", keepTime(h("span", "finding-mark spinner")), "Checking…")];
-  return [h("p", `model-check ${check.status}`, findingMark(check.status), check.detail)];
+  const fared = h("p", `model-check ${check.status}`, findingMark(check.status), FARED[check.status]);
+  if (check.status !== "pass") fared.title = check.detail;
+  return [fared];
 }
 
-function button(label: string, act: () => void, destructive = false): HTMLButtonElement {
-  const control = h("button", destructive ? "secondary destructive" : "secondary", label);
+function button(name: IconName, label: string, act: () => void, destructive = false): HTMLButtonElement {
+  const control = h("button", destructive ? "secondary destructive with-icon" : "secondary with-icon", icon(name), label);
   control.type = "button";
   control.addEventListener("click", act);
   return control;

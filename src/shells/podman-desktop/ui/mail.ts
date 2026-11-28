@@ -1,6 +1,7 @@
 import type { MailAccountView } from "../mail-account.ts";
 import type { FromUi } from "../messages.ts";
 import { h } from "./dom.ts";
+import { icon, type IconName } from "./icons.ts";
 
 type Post = (message: FromUi) => void;
 
@@ -54,18 +55,18 @@ export function renderMail(account: MailAccountView | null, post: Post, redraw: 
   element("add-mail").hidden = editing || account !== null;
   const save = element<HTMLButtonElement>("save-mail");
   save.disabled = saving;
-  save.textContent = saving ? "Signing in…" : "Save";
+  save.replaceChildren(icon("check"), saving ? "Signing in…" : "Save");
 }
 
 function accountCard(account: MailAccountView, post: Post, redraw: () => void): HTMLLIElement {
   const server = `${account.host}:${account.port}`;
   const facts = h("p", "quiet", account.username === account.from ? server : `${server} · signs in as ${account.username}`);
   const actions = [
-    button("Change", () => {
+    button("pencil", "Change", () => {
       openForm(account);
       redraw();
     }),
-    button("Remove", () => post({ type: "remove-mail" }), true),
+    button("trash", "Remove", () => post({ type: "remove-mail" }), true),
   ];
   return h("li", "model-card", h("div", "model-facts", h("p", "model-label", account.from), facts), h("div", "model-actions", ...actions));
 }
@@ -82,8 +83,8 @@ function openForm(account: MailAccountView | undefined): void {
   element("mail-form-title").textContent = account === undefined ? "Add a mail account" : "Change the mail account";
 }
 
-function button(label: string, act: () => void, destructive = false): HTMLButtonElement {
-  const control = h("button", destructive ? "secondary destructive" : "secondary", label);
+function button(name: IconName, label: string, act: () => void, destructive = false): HTMLButtonElement {
+  const control = h("button", destructive ? "secondary destructive with-icon" : "secondary with-icon", icon(name), label);
   control.type = "button";
   control.addEventListener("click", act);
   return control;

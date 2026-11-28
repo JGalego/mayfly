@@ -103,7 +103,7 @@ function facts(version: VersionView, pick: (version: string) => void): HTMLEleme
 }
 
 function parentLink(parent: string, pick: (version: string) => void): HTMLButtonElement {
-  const link = h("button", "link", h("code", "version-id", parent));
+  const link = h("button", "secondary with-icon", icon("history"), h("code", "version-id", parent));
   link.type = "button";
   link.title = "Show parent version";
   link.addEventListener("click", () => pick(parent));

@@ -40,6 +40,15 @@ const ICONS = {
   star: [path("M12 3l2.8 5.8 6.2.8-4.5 4.3 1.1 6.2L12 17.2l-5.6 2.9 1.1-6.2L3 9.6l6.2-.8z")],
   users: [circle(9, 8, 3.5), path("M2.5 20a6.5 6.5 0 0 1 13 0"), path("M15.5 4.6a3.5 3.5 0 0 1 0 6.8"), path("M18 14.3a6.5 6.5 0 0 1 3.5 5.7")],
   thinking: [["ellipse", { cx: 13, cy: 9, rx: 8, ry: 5.5 }], circle(6.5, 17, 1.6), circle(4, 20.5, 0.8)],
+  refresh: [path("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")],
+  expand: [path("M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5")],
+  trash: [path("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")],
+  undo: [path("M9 14L4 9l5-5"), path("M4 9h10.5a5.5 5.5 0 0 1 0 11H11")],
+  up: [path("M6 15l6-6 6 6")],
+  down: [path("M6 9l6 6 6-6")],
+  replace: [path("M4 8h13l-3-3M20 16H7l3 3")],
+  download: [path("M12 4v11M7 10l5 5 5-5M5 20h14")],
+  dice: [["rect", { x: 4, y: 4, width: 16, height: 16, rx: 3 }], circle(9, 9, 0.6), circle(15, 15, 0.6), circle(15, 9, 0.6), circle(9, 15, 0.6)],
 } satisfies Record<string, readonly Shape[]>;
 
 export type IconName = keyof typeof ICONS;

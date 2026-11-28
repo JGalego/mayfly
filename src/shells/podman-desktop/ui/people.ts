@@ -200,7 +200,7 @@ function editor(email: string, what: "password" | "email", save: Save): HTMLForm
     input.value = email;
     input.setAttribute("aria-label", "Your email");
   }
-  const cancel = h("button", "quiet-button", "Cancel");
+  const cancel = h("button", "quiet-button with-icon", icon("close"), "Cancel");
   cancel.type = "button";
   cancel.addEventListener("click", () => {
     editing = undefined;
@@ -211,11 +211,11 @@ function editor(email: string, what: "password" | "email", save: Save): HTMLForm
     if (shown?.email === email) hideEverywhere();
     save(value, what);
   };
-  const random = h("button", "secondary", "Make one");
+  const random = h("button", "secondary with-icon", icon("dice"), "Make one");
   random.type = "button";
   random.title = "A random password of six words";
   random.addEventListener("click", () => done(undefined));
-  const form = h("form", "card-form", input, ...(what === "password" ? [random] : []), cancel, h("button", "primary", "Save"));
+  const form = h("form", "card-form", input, ...(what === "password" ? [random] : []), cancel, h("button", "primary with-icon", icon("check"), "Save"));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     done(input.value);
@@ -233,7 +233,7 @@ function action(name: IconName, label: string, describe: string, act: () => void
 
 function confirming(email: string, label: string, confirm: string, act: () => void): HTMLButtonElement {
   const waiting = armed?.email === email;
-  const control = h("button", waiting ? "secondary destructive armed" : "secondary destructive", waiting ? confirm : label);
+  const control = h("button", waiting ? "secondary destructive with-icon armed" : "secondary destructive with-icon", icon("trash"), waiting ? confirm : label);
   control.type = "button";
   control.addEventListener("click", () => {
     disarm();

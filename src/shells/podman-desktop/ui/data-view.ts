@@ -31,7 +31,7 @@ export function dataView(app: AppView, idle: boolean, actions: DataActions): Nod
 function backupCard(backup: Backup, idle: boolean, actions: DataActions): HTMLElement {
   const key = `restore:${backup.id}`;
   const waiting = armed?.id === key;
-  const restore = h("button", waiting ? "secondary destructive armed" : "secondary destructive", waiting ? "Confirm restore" : "Restore");
+  const restore = h("button", waiting ? "secondary destructive with-icon armed" : "secondary destructive with-icon", icon("undo"), waiting ? "Confirm restore" : "Restore");
   restore.type = "button";
   restore.disabled = !idle;
   restore.addEventListener("click", () => (waiting ? (disarm(), actions.restore(backup.id)) : arm(key, actions.redraw)));
@@ -46,7 +46,7 @@ function backupCard(backup: Backup, idle: boolean, actions: DataActions): HTMLEl
 export function undoOffer(backup: string, head: string, undo: () => void, redraw: () => void): HTMLElement {
   const key = `undo:${backup}`;
   const waiting = armed?.id === key;
-  const go = h("button", waiting ? "secondary destructive armed" : "secondary destructive", ...(waiting ? ["Confirm undo"] : ["Undo with backup ", nameChip(backup)]));
+  const go = h("button", waiting ? "secondary destructive with-icon armed" : "secondary destructive with-icon", icon("undo"), ...(waiting ? ["Confirm undo"] : ["Undo with backup ", nameChip(backup)]));
   go.type = "button";
   go.addEventListener("click", () => (waiting ? (disarm(), undo()) : arm(key, redraw)));
   return h("div", "undo-offer", h("p", "quiet", "It puts back the data from before version ", nameChip(head), " and keeps today's as a backup"), focusKeys(go, `undo:${backup}`));
