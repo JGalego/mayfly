@@ -30,8 +30,8 @@ function repository(name: string): string {
 }
 
 async function build(runtimeImage: string, name: string, routes: string): Promise<string> {
-  // Tagged by its code, so the same routes always give the same image.
-  const image = `${repository(name)}:${createHash("sha256").update(routes).digest("hex").slice(0, 12)}`;
+  // Tagged by its code and the runtime under it, so the same routes give the same image, and a new runtime a new one, which is tried.
+  const image = `${repository(name)}:${createHash("sha256").update(`${runtimeImage}\n`).update(routes).digest("hex").slice(0, 12)}`;
   const context = await mkdtemp(join(tmpdir(), "mayfly-build-"));
   try {
     await writeFile(join(context, "Containerfile"), `FROM ${runtimeImage}\nCOPY routes.ts /app/routes.ts\n`);

@@ -100,13 +100,27 @@ describe("the Podman builder", () => {
     for (const volume of ["mayfly-none-data", "mayfly-copied-data"]) assert.notEqual(spawnSync("podman", ["volume", "exists", volume]).status, 0, volume);
   });
 
-  it("tags an image by its code, so the same routes give the same image", async () => {
+  it("tags an image by its code and runtime, so the same routes give the same image, and a new runtime a new one", async () => {
     const routes = 'import { Hono } from "hono";\nexport default new Hono();\n';
 
     const first = await builder.build("same", routes);
-    built.push(first);
+    // The runtime's arm64 image, which the build only copies onto, so any machine builds it.
+    const onAnother = await podmanBuilder(`${RUNTIME_IMAGE}-arm64`).build("same", routes);
+    built.push(first, onAnother);
 
     assert.equal(await builder.build("same", routes), first);
+    assert.notEqual(onAnother, first);
+  });
+
+  it("forgets what trials cut short left, and nothing of an app's", async () => {
+    execFileSync("podman", ["volume", "create", "mayfly_trial_0a1b2c3d_data"]);
+    execFileSync("podman", ["volume", "create", "mayfly-trial-0a1b2c3d-data"]);
+    removed.push("mayfly-trial-0a1b2c3d-data");
+
+    await builder.forgetTrials();
+
+    assert.notEqual(spawnSync("podman", ["volume", "exists", "mayfly_trial_0a1b2c3d_data"]).status, 0);
+    assert.equal(spawnSync("podman", ["volume", "exists", "mayfly-trial-0a1b2c3d-data"]).status, 0);
   });
 
   it("forgets every image of an app, and only that app's", async () => {

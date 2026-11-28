@@ -13,12 +13,12 @@ export function podmanData(runtimeImage: string): AppData {
 }
 
 /**
- * Copies the records on one volume in place of another's, which Podman makes anew for the app's user. Podman would make the
- * source too, empty, so a source that doesn't exist copies nothing and says so. The image is any built on the runtime.
+ * Copies the records on one volume in place of another's, which Podman makes if it has to, for the app's user. The runtime
+ * replaces the records there only once the copy is whole. Podman would make the source too, empty, so a source that doesn't
+ * exist copies nothing and says so. The image is any built on the runtime.
  */
 export async function copyData(image: string, from: string, to: string): Promise<boolean> {
   if ((await run(["volume", "exists", from])).code !== 0) return false;
-  await removeVolume(to);
   await podman(["run", "--rm", ...SANDBOX, "--volume", `${from}:${SOURCE}:ro`, "--volume", `${to}:${DATA_DIR}:U`, "--entrypoint", JSON.stringify(DATA_COPY), image, SOURCE, DATA_DIR]);
   return true;
 }

@@ -26,7 +26,7 @@ import { endpointOf, FIRST_MODELS, isProvider, labelOf, modelFor, nameOf, provid
 
 // The published, signed runtime this version builds apps on: a list of its amd64 and arm64 images, from which Podman
 // pulls the machine's own. The README shows how to verify it.
-const RUNTIME_IMAGE = "ghcr.io/jgalego/mayfly-runtime@sha256:7087072d6dd380aadcaefb2c2ae7b99134b3a8e1eb92b0de03d3a5a998b5a8c6";
+const RUNTIME_IMAGE = "ghcr.io/jgalego/mayfly-runtime@sha256:2bde0e16d7adddb6cd3dcf4345d4a4968f44a2032eedc3509a624e5bc7893bae";
 
 type Panel = ReturnType<typeof api.window.createWebviewPanel>;
 

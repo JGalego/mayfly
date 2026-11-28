@@ -278,7 +278,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     return image;
   }
 
-  /** Whether Podman runs this image for the app now, every container up. A tag is the code's hash, the same under any name. */
+  /** Whether Podman runs this image for the app now, every container up. A tag is the hash of the code and the runtime, the same under any name. */
   async function runsNow(name: string, image: string): Promise<boolean> {
     const [pod] = await observer.health([mayflyName(name)]);
     return pod !== undefined && runs(pod) && pod.containers.some((container) => container.name === "app" && tagOf(container.image) === tagOf(image));
@@ -1093,7 +1093,7 @@ function anyRunning(state: State): boolean {
 /** A version that failed its trial on the records before running again. */
 class TrialFailed extends Error {}
 
-/** The tag of an image, which for an app's is the hash of its code. */
+/** The tag of an image, which for an app's is the hash of its code and the runtime. */
 function tagOf(image: string): string {
   return image.slice(image.lastIndexOf(":") + 1);
 }
