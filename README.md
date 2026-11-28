@@ -77,7 +77,7 @@ Other people open your apps the way your phone does, with their own email and pa
 
 Mayfly sends these emails from your mail account once you add it under **Settings → People → Email**: its SMTP server, and an app password where your provider has them. The password stays in Podman Desktop's secret storage, and Mayfly sends it only over TLS, to that server, once its certificate checks out. Without an account, Mayfly drafts each email in your mail app for you to send.
 
-Each person has a sign-in group of their own. Each app lets in only yours and those of the people it's shared with, which you choose in the app. Taking someone off an app, removing them, or resetting their password restarts the apps involved and ends their sessions there. You stay signed in. Apps see who is signed in, so an app can treat you and others differently.
+Each person has a sign-in group of their own. Each app lets in only yours and those of the people it's shared with, which you choose in the app. Taking someone off an app, removing them, or resetting their password restarts the apps involved and ends their sessions there. You stay signed in to your apps. Adding, removing or resetting someone makes everyone type their password once more at their next sign-in. Apps see who is signed in, so an app can treat you and others differently.
 
 To remove Mayfly, turn off phone access, so Tailscale stops serving this computer's apps and the phone page, then `/remove` each app, which takes its pod, images and data with it, and uninstall the extension. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
 

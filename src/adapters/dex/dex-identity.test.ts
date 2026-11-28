@@ -26,19 +26,24 @@ describe("each app's sign-in client", () => {
 
 describe("the sign-in session key", () => {
   const owner = { email: "me@mayfly.local", username: "me", password: "thank-machine-dreamless-unease-landless-reverence" };
+  const ana = { email: "ana@example.com", password: "six-words-of-ana-s-own-here", group: "person-1" };
 
-  it("is 32 characters, the same for the same password, so sessions survive Dex starting again", () => {
-    const key = sessionKeyFor(owner);
+  it("is 32 characters, the same for the same passwords, so sessions survive Dex starting again", () => {
+    const key = sessionKeyFor({ owner, people: [ana] });
 
     assert.equal(key?.length, 32);
-    assert.equal(sessionKeyFor({ ...owner }), key);
+    assert.equal(sessionKeyFor({ owner: { ...owner }, people: [{ ...ana }] }), key);
   });
 
-  it("changes with the password, so a new password signs every device out", () => {
-    assert.notEqual(sessionKeyFor({ ...owner, password: "another-six-words-for-the-owner" }), sessionKeyFor(owner));
+  it("changes with the owner's password, so a new one signs every device out", () => {
+    assert.notEqual(sessionKeyFor({ owner: { ...owner, password: "another-six-words-for-the-owner" }, people: [] }), sessionKeyFor({ owner, people: [] }));
   });
 
-  it("is none without an owner, who is the only one who signs in", () => {
-    assert.equal(sessionKeyFor(null), undefined);
+  it("changes with a person's new group, so a reset signs their browser in again rather than with the group no app lets in", () => {
+    assert.notEqual(sessionKeyFor({ owner, people: [{ ...ana, group: "person-2" }] }), sessionKeyFor({ owner, people: [ana] }));
+  });
+
+  it("is none without an owner, whom every sign-in needs", () => {
+    assert.equal(sessionKeyFor({ owner: null, people: [] }), undefined);
   });
 });

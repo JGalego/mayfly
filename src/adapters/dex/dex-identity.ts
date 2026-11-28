@@ -3,7 +3,7 @@ import { appUrl, callbackUrl } from "../../core/app-url.ts";
 import { mayflyName } from "../../core/names.ts";
 import { onPhone } from "../../core/phone.ts";
 import type { IdentitySource } from "../../engine/ports.ts";
-import { OWNER_ROLE, type App, type Owner, type State } from "../../engine/state.ts";
+import { OWNER_ROLE, type App, type State } from "../../engine/state.ts";
 import { down, play, removeVolume } from "../podman/podman.ts";
 import { buildDex, DEX_POD, DEX_VOLUME, dexEndSession, dexSettings, PREFERRED_SIGN_IN_PORT, type DexClient, type DexUser } from "./dex.ts";
 
@@ -14,7 +14,7 @@ export function dexIdentity(logo?: string): IdentitySource {
     preferredPort: PREFERRED_SIGN_IN_PORT,
 
     async sync(state, port) {
-      const sessionKey = sessionKeyFor(state.owner);
+      const sessionKey = sessionKeyFor(state);
       await play(await buildDex({ users: usersOf(state), clients: state.apps.map((app) => clientFor(app, state.phoneHost)), port, ...(logo === undefined ? {} : { logo }), ...(sessionKey === undefined ? {} : { sessionKey }) }));
     },
 
@@ -31,11 +31,15 @@ export function dexIdentity(logo?: string): IdentitySource {
 }
 
 /**
- * What encrypts the cookie that keeps the owner signed in across apps. Drawn from their password, so it's the same each
- * time Dex starts, and a new password signs every device out.
+ * What encrypts the cookie that keeps people signed in across apps. Drawn from the owner's password and everyone's group, so
+ * it's the same each time Dex starts, and a new password for anyone signs every browser in again once: the old cookie would
+ * sign that person in with their old group, which no app lets in.
  */
-export function sessionKeyFor(owner: Owner | null): string | undefined {
-  return owner === null ? undefined : createHmac("sha256", owner.password).update("mayfly sign-in sessions").digest("base64url").slice(0, 32);
+export function sessionKeyFor({ owner, people }: Pick<State, "owner" | "people">): string | undefined {
+  if (owner === null) return undefined;
+  const key = createHmac("sha256", owner.password).update("mayfly sign-in sessions");
+  for (const { group } of people) key.update(`\n${group}`);
+  return key.digest("base64url").slice(0, 32);
 }
 
 // People sign in by email, which also names them to Dex: never the owner's name, which has no @.
