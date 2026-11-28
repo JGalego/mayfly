@@ -341,7 +341,14 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const last = versions.at(-1);
     const passed = last?.problem === null ? last : undefined;
     const running = made.runs ? passed : undefined;
-    const reply: Extract<Turn, { from: "mayfly" }> = { from: "mayfly", text: replyFor(app, versions, made.runs), versions: versions.map((version) => version.id), took: Date.now() - made.started, at: Date.now() };
+    const reply: Extract<Turn, { from: "mayfly" }> = {
+      from: "mayfly",
+      text: replyFor(app, versions, made.runs),
+      versions: versions.map((version) => version.id),
+      took: Date.now() - made.started,
+      at: Date.now(),
+      ...(last?.problem === null ? {} : { failed: true }),
+    };
     const next: App = {
       ...app,
       ...(running === undefined || app.head === null ? {} : { previous: app.head }),
@@ -1072,13 +1079,15 @@ function chain(attempts: readonly Attempt[], request: string, { base, by }: Made
   return versions;
 }
 
+// A failure in one line with the way on. The problems, written for the model, stay with the versions for developers.
 function replyFor(app: App, versions: readonly Version[], runs: boolean): string {
   const last = versions.at(-1);
   if (last?.problem === null && !runs) return SAVED;
   if (last?.problem === null) return last.summary || (app.head === null ? MADE : CHANGED);
-  const unchanged = app.head === null ? "" : " so the running version stays";
   const failed = versions.length === 1 ? "The trial failed" : `All ${versions.length} attempts failed`;
-  return `${failed}${unchanged}:\n\n${last?.problem ?? ""}`;
+  const unchanged = app.head === null ? "" : " so the running version stays";
+  // A hand edit has no request to try again.
+  return `${failed}${unchanged}${runs ? " and `/retry` tries again" : ""}`;
 }
 
 /** Enters the calls in the ledger, and counts what each spent against the total and its app. */

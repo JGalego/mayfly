@@ -139,7 +139,7 @@ describe("the engine", () => {
     assert.equal(after.versions[1]?.lines, 1);
   });
 
-  it("leaves a running app as it was when every attempt at a change fails, and says so", async () => {
+  it("leaves a running app as it was when every attempt at a change fails, and says so in a line with the way on, leaving the problems to its versions", async () => {
     const { engine, deployed } = setUp([reply("lunch"), reply("lunch"), reply("lunch"), reply("lunch")], [passed, crashed, crashed, crashed]);
     const before = await engine.create("split lunch bills");
 
@@ -147,7 +147,7 @@ describe("the engine", () => {
 
     assert.equal(after.head, before.head);
     assert.equal(after.versions.length, 4);
-    assert.match(after.conversation.at(-1)?.text ?? "", /running version stays:.*crashed/s);
+    assert.partialDeepStrictEqual(after.conversation.at(-1), { text: "All 3 attempts failed so the running version stays and `/retry` tries again", failed: true });
     assert.equal(deployed.length, 1);
   });
 
@@ -158,6 +158,7 @@ describe("the engine", () => {
     await engine.remove("lunch");
 
     assert.equal(app.head, null);
+    assert.partialDeepStrictEqual(app.conversation.at(-1), { text: "All 3 attempts failed and `/retry` tries again", failed: true });
     assert.equal(app.versions.length, 3);
     assert.deepEqual([deployed.length, removed.length], [0, 0]);
   });
@@ -205,7 +206,7 @@ describe("the engine", () => {
 
     assert.equal(after.head, before.head);
     assert.partialDeepStrictEqual(after.versions.at(-1), { parent: before.head, request: "Manual edit", problem: "crashed" });
-    assert.match(after.conversation.at(-1)?.text ?? "", /The trial failed so the running version stays/);
+    assert.partialDeepStrictEqual(after.conversation.at(-1), { text: "The trial failed so the running version stays", failed: true });
   });
 
   it("answers a question about an app from its code without changing it, keeping the call in the ledger as a question", async () => {
