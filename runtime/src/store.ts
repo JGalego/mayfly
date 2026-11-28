@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { kindFor, misfitsOf, refusal, type Kind, type Misfit } from "./records.ts";
 
@@ -111,11 +111,28 @@ export function checkStore(file: string, kinds: readonly Kind[]): Report {
   return { kinds: kinds.map((kind) => kind.prefix), misfits: [...counted.values()] };
 }
 
-/** Copies a store as it is at this moment, even while the app writes to it. A store never opened copies to nothing. */
+/**
+ * Puts a copy of a store, as it is at this moment even while the app writes to it, in place of another. The copy is written
+ * beside the other and renamed over it, so one cut short leaves the other as it was. A store never opened copies as none.
+ */
 export function copyStore(from: string, to: string): void {
-  if (!existsSync(from)) return;
-  const db = new DatabaseSync(from, { readOnly: true, timeout: BUSY_MS });
-  db.prepare("VACUUM INTO ?").run(to);
+  const copy = `${to}.copy`;
+  rmSync(copy, { force: true });
+  if (existsSync(from)) {
+    const db = new DatabaseSync(from, { readOnly: true, timeout: BUSY_MS });
+    db.prepare("VACUUM INTO ?").run(copy);
+    db.close();
+  }
+  // A write cut short in the store replaced left a journal, which would otherwise be rolled back into the copy.
+  if (existsSync(to)) rollBack(to);
+  if (existsSync(copy)) renameSync(copy, to);
+  else rmSync(to, { force: true });
+}
+
+/** Rolls back a write cut short, which only a connection that may write does as it first reads. */
+function rollBack(file: string): void {
+  const db = new DatabaseSync(file, { timeout: BUSY_MS });
+  db.prepare("PRAGMA schema_version").get();
   db.close();
 }
 

@@ -1,4 +1,4 @@
-// Copies an app's store from one data folder to another, for a trial or a rename: `data-copy.ts <from> <to>`. It runs none of the app's code.
+// Puts a copy of an app's store in place of another's, for a trial, a rename, a backup or a restore: `data-copy.ts <from> <to>`. It runs none of the app's code.
 import { basename, join } from "node:path";
 import { copyStore, DATA_FILE } from "./store.ts";
 

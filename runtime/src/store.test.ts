@@ -1,7 +1,7 @@
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -155,12 +155,48 @@ describe("copying an app's store", () => {
     assert.equal(openStore(to, v1).list("task:").length, 1);
   });
 
-  it("copies nothing from an app that never kept anything", () => {
+  it("copies nothing from an app that never kept anything, leaving none of the records it replaces", () => {
     const to = newFile();
+    openStore(to, v1).set("task:9", { title: "old", done: true });
 
     copyStore(join(folder, "none.db"), to);
 
-    assert.deepEqual(checkStore(to, v1).misfits, []);
+    assert.equal(existsSync(to), false);
+  });
+
+  it("replaces every record of a store that has some, as a restore needs", () => {
+    const from = newFile();
+    const to = newFile();
+    openStore(from, v1).set("task:1", { title: "a", done: false });
+    openStore(to, v1).set("task:9", { title: "old", done: true });
+
+    copyStore(from, to);
+
+    assert.deepEqual(openStore(to, v1).list("task:"), [{ key: "task:1", value: { title: "a", done: false } }]);
+  });
+
+  it("leaves the store it would replace as it was when the copy fails", () => {
+    const from = newFile();
+    const to = newFile();
+    writeFileSync(from, "not a store");
+    openStore(to, v1).set("task:9", { title: "old", done: true });
+
+    assert.throws(() => copyStore(from, to));
+
+    assert.deepEqual(openStore(to, v1).list("task:"), [{ key: "task:9", value: { title: "old", done: true } }]);
+  });
+
+  it("keeps a write cut short in the store it replaces out of the copy", () => {
+    const from = newFile();
+    const to = newFile();
+    openStore(from, v1).set("task:1", { title: "a", done: false });
+    openStore(to, v1).set("task:9", { title: "old", done: true });
+    cutShort(to);
+
+    copyStore(from, to);
+
+    assert.deepEqual(openStore(to, v1).list("task:"), [{ key: "task:1", value: { title: "a", done: false } }]);
+    assert.equal(existsSync(`${to}-journal`), false);
   });
 });
 
