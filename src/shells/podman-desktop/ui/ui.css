@@ -485,6 +485,9 @@ main {
 /* One click selects it all. */
 .password-words {
   margin: 0;
+  /* Every character as typed, spaces too, and a long word breaks rather than hides. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font: 15px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
   color: var(--text);
   user-select: all;
@@ -2173,10 +2176,28 @@ dialog .version-id {
 }
 
 #banner.error {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  justify-content: space-between;
   border: 1px solid var(--error);
   color: var(--error);
   background: transparent;
   white-space: pre-wrap;
+}
+
+.banner-close {
+  flex: none;
+  padding: 0.1rem;
+  border: 0;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.banner-close svg {
+  width: 16px;
+  height: 16px;
 }
 
 #statusbar {

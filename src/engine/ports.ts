@@ -118,8 +118,10 @@ export interface ModelProvider {
   complete(system: string, messages: readonly Message[], listener?: Listener): Promise<Completion>;
 }
 
-/** How a trial went. A version that passed says whether it keeps data: whether it declares kinds of record. */
-/** How a trial went. A failure is a misfit when the problem is stored records that don't fit the version. */
+/**
+ * How a trial went. A version that passed says whether it keeps data: whether it declares kinds of record. A failure is a misfit
+ * when the problem is stored records that don't fit the version.
+ */
 export type Trial = { readonly ok: true; readonly keepsData: boolean } | { readonly ok: false; readonly problem: string; readonly misfit?: true };
 
 /** Whether the phone can reach this computer: its name on the private network, or what stands in the way. */

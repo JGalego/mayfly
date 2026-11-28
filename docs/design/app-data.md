@@ -66,11 +66,11 @@ Every change of code or data goes through the same check, on a throwaway copy of
 ```mermaid
 flowchart LR
   change["A new version,<br/>an undo or a restore"] --> copy["Copy the data"]
-  copy --> check["Every record fits<br/>the version?"]
-  check -->|yes| trial["Trial on the copy"]
-  trial -->|passes| run["Back up the data<br/>then run it"]
+  copy --> trial["Start it on the copy"]
+  trial --> check["Every record fits<br/>and the home page answers?"]
+  check -->|yes| run["Back up the data<br/>then run it"]
   check -->|no| back["Back to the model,<br/>or to you"]
-  trial -->|fails| back
+  trial -->|doesn't start| back
 ```
 
 - **Undo** puts back the code and keeps the data. Changes only add, and the store keeps fields a version doesn't declare, so the version going back almost always fits. When it doesn't, Mayfly says which records don't fit and offers the backup from before the undone version.

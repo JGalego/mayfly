@@ -401,7 +401,7 @@ async function startEach(apps: readonly string[], session: Session): Promise<voi
   for (const app of apps) {
     if (session.working !== null) return;
     await run({ app, request: "Start the app", kind: "start" }, session, (watch) => session.engine.runAgain(app, watch)).catch(async (error: unknown) => {
-      const text = `Mayfly could not start ${app}: ${error instanceof Error ? error.message : String(error)}`;
+      const text = `Mayfly could not start \`${app}\`: ${error instanceof Error ? error.message : String(error)}`;
       note(session, "error", text);
       await session.post({ type: "error", text });
     });
@@ -441,7 +441,7 @@ async function setPhoneCreation(on: boolean, session: Session): Promise<void> {
   await session.phonePage.start();
   await session.settings.savePhoneCreation(true);
   note(session, "info", "Making apps from the phone on");
-  await session.post({ type: "notice", text: `Pair your phone, then make apps from it at \`${phonePageUrl(host)}\`.` });
+  await session.post({ type: "notice", text: `Pair your phone to make apps from it at \`${phonePageUrl(host)}\`` });
   await showState(session);
 }
 

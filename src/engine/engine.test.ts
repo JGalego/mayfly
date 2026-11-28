@@ -430,7 +430,7 @@ describe("the engine", () => {
 
     assert.equal(made.model, "fast");
     assert.equal(made.versions[0]?.by.name, "Fast model");
-    assert.deepEqual(switched.conversation.slice(-2).map((turn) => turn.text), ["/model Careful model", "Model set to Careful model"]);
+    assert.deepEqual(switched.conversation.slice(-2).map((turn) => turn.text), ["/model Careful model", "Model set to `Careful model`"]);
     assert.equal(changed.versions.at(-1)?.by.name, "Careful model");
   });
 

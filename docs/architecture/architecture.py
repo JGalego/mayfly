@@ -55,6 +55,7 @@ with Diagram("", filename=str(HERE / "architecture"), outformat="png", show=Fals
                 # Two containers of the same image, one for each way in: drawn as one, so no lines cross.
                 doors = Oauth2Proxy(label("oauth2-proxy", "a door per way in"))
                 app = Custom(label("Generated app", "Hono on Node.js"), logo("hono"))
+                records = Custom(label("Records", "on a volume of its own"), logo("sqlite"))
 
             with Cluster("Sign-in", graph_attr=BOX):
                 dex = Dex(label("Dex"))
@@ -67,5 +68,6 @@ with Diagram("", filename=str(HERE / "architecture"), outformat="png", show=Fals
     phone >> link("tailnet", **TAILNET) >> serve >> link(**TAILNET) >> doors
     serve >> link(xlabel="the phone page", **TAILNET) >> mayfly
     doors >> link("identity headers") >> app
+    app >> link() >> records
     doors >> link("OIDC") >> dex
     dex >> link() >> sessions

@@ -14,7 +14,7 @@ export interface DataActions {
   readonly redraw: () => void;
 }
 
-// The backup whose Restore was clicked once, waiting for the second click that puts it back.
+// The button clicked once, by what it does and to which backup, waiting for the second click.
 let armed: { readonly id: string; readonly timer: number } | undefined;
 
 /** The Data tab: saving the app's records to a file, and the backups that put them back, newest first. Restoring waits for other work. */
@@ -29,11 +29,12 @@ export function dataView(app: AppView, idle: boolean, actions: DataActions): Nod
 }
 
 function backupCard(backup: Backup, idle: boolean, actions: DataActions): HTMLElement {
-  const waiting = armed?.id === backup.id;
+  const key = `restore:${backup.id}`;
+  const waiting = armed?.id === key;
   const restore = h("button", waiting ? "secondary destructive armed" : "secondary destructive", waiting ? "Confirm restore" : "Restore");
   restore.type = "button";
   restore.disabled = !idle;
-  restore.addEventListener("click", () => (waiting ? (disarm(), actions.restore(backup.id)) : arm(backup.id, actions.redraw)));
+  restore.addEventListener("click", () => (waiting ? (disarm(), actions.restore(backup.id)) : arm(key, actions.redraw)));
   const facts = h("div", "backup-facts", h("span", "", nameChip(backup.id), " ", when(backup.at)), h("span", "quiet", ...before(backup)));
   return h("li", "backup-card", facts, focusKeys(restore, `restore:${backup.id}`));
 }
@@ -43,14 +44,15 @@ function backupCard(backup: Backup, idle: boolean, actions: DataActions): HTMLEl
  * fitted. It asks first, as the app's records change.
  */
 export function undoOffer(backup: string, head: string, undo: () => void, redraw: () => void): HTMLElement {
-  const waiting = armed?.id === backup;
+  const key = `undo:${backup}`;
+  const waiting = armed?.id === key;
   const go = h("button", waiting ? "secondary destructive armed" : "secondary destructive", ...(waiting ? ["Confirm undo"] : ["Undo with backup ", nameChip(backup)]));
   go.type = "button";
-  go.addEventListener("click", () => (waiting ? (disarm(), undo()) : arm(backup, redraw)));
+  go.addEventListener("click", () => (waiting ? (disarm(), undo()) : arm(key, redraw)));
   return h("div", "undo-offer", h("p", "quiet", "It puts back the data from before version ", nameChip(head), " and keeps today's as a backup"), focusKeys(go, `undo:${backup}`));
 }
 
-/** The backup whose button was clicked once and waits for the second click, for whoever draws it to know. */
+/** The button clicked once that waits for the second click, for whoever draws it to know. */
 export function armedBackup(): string | undefined {
   return armed?.id;
 }

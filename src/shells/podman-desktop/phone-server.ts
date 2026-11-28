@@ -235,5 +235,5 @@ async function listenOnFirstFree(server: Server, candidates: readonly number[]):
     });
     if (listening) return (server.address() as { port: number }).port;
   }
-  throw new Error(`Ports \`${candidates.at(-1)}\` to \`${candidates[0]}\` are all in use, so the phone page can't start. Free one of them, then try again.`);
+  throw new Error(`Free one of ports \`${candidates.at(-1)}\` to \`${candidates[0]}\` so the phone page can start`);
 }

@@ -356,7 +356,7 @@ function go(next: View): void {
   const arriving = next.kind === "settings" && view.kind !== "settings";
   drafts.set(draftKey(view), request.value);
   // A password stays on the screen it was shown on, and no longer in a hidden part of the page.
-  if (next.kind !== view.kind) hidePassword();
+  if (JSON.stringify(next) !== JSON.stringify(view)) hidePassword();
   view = next;
   setRequest(drafts.get(draftKey(view)) ?? "");
   hideBanner();
@@ -1070,7 +1070,12 @@ function showError(text: string, recorded = false): void {
 
 function showBanner(text: string, kind: "notice" | "error"): void {
   const banner = element("banner");
-  banner.replaceChildren(...withChips(text));
+  // A notice goes on its own. An error stays until it's dismissed or the person moves on.
+  const dismiss = h("button", "banner-close", icon("close"));
+  dismiss.type = "button";
+  dismiss.setAttribute("aria-label", "Dismiss");
+  dismiss.addEventListener("click", hideBanner);
+  banner.replaceChildren(h("span", "", ...withChips(text)), ...(kind === "error" ? [dismiss] : []));
   banner.className = kind;
   banner.setAttribute("role", kind === "error" ? "alert" : "status");
   banner.hidden = false;

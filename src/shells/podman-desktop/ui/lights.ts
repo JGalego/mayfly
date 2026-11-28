@@ -16,10 +16,10 @@ export interface Light {
  */
 export function lightFor(app: Pick<AppView, "name" | "head">, health: readonly ServiceHealth[] | undefined, working: string | null | undefined): Light {
   if (working === app.name) return { colour: "orange", meaning: "Work in progress" };
-  if (app.head === null) return { colour: "grey", meaning: "Not deployed" };
+  if (app.head === null) return { colour: "grey", meaning: "Never ran" };
   if (health === undefined) return { colour: "unknown", meaning: "Checking Podman" };
   const containers = health.find((service) => service.kind === "app" && service.name === app.name)?.containers ?? [];
-  if (containers.length === 0) return { colour: "red", meaning: "Not running" };
+  if (containers.length === 0) return { colour: "red", meaning: "Stopped" };
   if (containers.some((container) => container.state !== "running")) return { colour: "red", meaning: "Stopped" };
   if (containers.some((container) => container.health === "unhealthy")) return { colour: "unhealthy", meaning: "Running but failing health checks" };
   if (containers.some((container) => container.health === "starting")) return { colour: "starting", meaning: "Starting: waiting for health checks" };

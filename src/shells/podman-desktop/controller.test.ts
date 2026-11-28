@@ -573,7 +573,7 @@ describe("the Mayfly panel's controller", () => {
 
     assert.deepEqual(calls, ["change lunch-split use these bills with bills.csv (10 bytes)"]);
     const refusal = posted.at(-1);
-    assert.ok(refusal?.type === "error" && /not report\.pdf/.test(refusal.text));
+    assert.ok(refusal?.type === "error" && /not `report\.pdf`/.test(refusal.text));
   });
 
   it("sends the page a file from an app's conversation, for it to show", async () => {

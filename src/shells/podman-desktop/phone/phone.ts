@@ -2,6 +2,7 @@
 import type { ServiceHealth } from "../../../engine/engine.ts";
 import type { FromUi, Progress, Upload } from "../messages.ts";
 import type { PhoneApp, ToPhone } from "../phone-page.ts";
+import { withChips } from "../ui/chips.ts";
 import { markCommands } from "../ui/command-mark.ts";
 import { parse } from "../ui/commands.ts";
 import { h } from "../ui/dom.ts";
@@ -238,7 +239,7 @@ function thumbnailOf(app: string, id: string): string | undefined {
 
 function notify(text: string, failed: boolean): void {
   const toast = element("toast");
-  toast.textContent = text;
+  toast.replaceChildren(...withChips(text));
   toast.classList.toggle("failure", failed);
   toast.hidden = false;
   setTimeout(() => (toast.hidden = true), NOTICE_MS);

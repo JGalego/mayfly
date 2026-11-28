@@ -646,7 +646,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const now = Date.now();
     const conversation: Turn[] = [
       { from: "person", text: `/model ${called}`, at: now },
-      { from: "mayfly", text: `Model set to ${called}`, versions: [], took: 0, at: now },
+      { from: "mayfly", text: `Model set to \`${called}\``, versions: [], took: 0, at: now },
     ];
     const next: App = { ...app, model, conversation: [...app.conversation, ...conversation] };
     await store.save(withApp(state, next));

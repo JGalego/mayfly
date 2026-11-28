@@ -104,7 +104,8 @@ async function checkSignIn({ signIn }: DoctorPorts): Promise<Check> {
   const states = await signIn();
   if (states.length === 0) return { name, status: "warn", detail: "Starts when you run an app" };
   if (states.every((state) => state === "running")) return { name, status: "pass", detail: "Running" };
-  return { name, status: "fail", detail: "Check its logs in Settings" };
+  // Running any app starts it again.
+  return { name, status: "fail", detail: "Stopped so start an app to bring it back" };
 }
 
 async function checkPhone(host: string, { phoneNetwork }: DoctorPorts): Promise<Check> {

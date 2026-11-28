@@ -9,7 +9,7 @@ const STAGES: Record<StageKind, (attempt: number) => readonly [icon: string, lab
   writing: (attempt) => (attempt === 1 ? ["✍️", "Writing code"] : ["🩹", `Revising code · attempt ${attempt}`]),
   edited: () => ["✏️", "Manual edit"],
   building: () => ["🔨", "Building image"],
-  trying: () => ["🧪", "Testing without network access"],
+  trying: () => ["🧪", "Trial without network access"],
   deploying: () => ["🚀", "Deploying behind sign-in"],
 };
 
