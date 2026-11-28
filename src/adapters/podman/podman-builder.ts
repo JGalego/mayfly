@@ -53,33 +53,50 @@ async function forget(name: string): Promise<void> {
 
 // The trial runs the model's code before anyone has looked at it, sandboxed, on a throwaway copy of the app's records.
 async function trial(image: string, records: string | null): Promise<Trial> {
+  const tried = await tryOn(image, records);
+  if (tried.ok || tried.misfit === true || !tried.onRecords) return withoutWhere(tried);
+  // Its logs on people's records stay out, as they may show them. On none they can't, so the model still learns why.
+  const bare = await tryOn(image, null);
+  const after = bare.ok ? ON_NONE_IT_RUNS : `On no records:\n\n${bare.problem}`;
+  return { ok: false, problem: `${tried.problem}\n\n${after}` };
+}
+
+const ON_NONE_IT_RUNS = "On no records it starts and its home page answers, so it fails on what the stored records hold.";
+
+type Tried = Trial & { readonly onRecords: boolean };
+
+async function tryOn(image: string, records: string | null): Promise<Tried> {
   const container = `mayfly-trial-${randomUUID().slice(0, 8)}`;
   const copy = `${container}-data`;
   try {
-    const copied = records !== null && (await copyData(image, records, copy));
+    const onRecords = records !== null && (await copyData(image, records, copy));
     await podman(["run", "--detach", "--name", container, ...SANDBOX, "--volume", `${copy}:${DATA_DIR}:U`, "--env", `PORT=${APP_PORT}`, image]);
-    // What it logs on people's records may show them, and a failure's problem goes to the model.
-    return await visit(container, copied ? withoutLogs : withLogs);
+    return { ...(await visit(container, onRecords)), onRecords };
   } finally {
     await run(["rm", "--force", "--time", "0", container]);
     await run(["volume", "rm", "--force", copy]);
   }
 }
 
-type Failure = (container: string, reason: string) => Promise<Trial>;
+function withoutWhere({ onRecords: _onRecords, ...trial }: Tried): Trial {
+  return trial;
+}
 
-async function visit(container: string, failure: Failure): Promise<Trial> {
-  if (!(await becomesHealthy(container))) return failure(container, "It did not start: its health check never passed.");
-  const data = await checkData(container);
+// What a version prints on people's records may show them, and a failure's problem goes to the model.
+async function visit(container: string, onRecords: boolean): Promise<Trial> {
+  const failure = (reason: string): Promise<Trial> => (onRecords ? Promise.resolve(withoutLogs(reason)) : withLogs(container, reason));
+  if (!(await becomesHealthy(container))) return failure("It did not start: its health check never passed.");
+  const data = await checkData(container, onRecords);
   if (data.problem !== null) return { ok: false, problem: data.problem, ...(data.misfit ? { misfit: true } : {}) };
   const problem = homePageProblem(await requestHome(container));
-  return problem === null ? { ok: true, keepsData: data.keepsData } : failure(container, problem);
+  return problem === null ? { ok: true, keepsData: data.keepsData } : failure(problem);
 }
 
 /** Whether the code declares kinds of record, and whether every stored one fits them, as the runtime checks in the container. */
-async function checkData(container: string): Promise<{ readonly keepsData: boolean; readonly problem: string | null; readonly misfit: boolean }> {
+async function checkData(container: string, onRecords: boolean): Promise<{ readonly keepsData: boolean; readonly problem: string | null; readonly misfit: boolean }> {
   const { code, stdout, stderr } = await run(["exec", container, ...DATA_CHECK]);
-  if (code !== 0) return { keepsData: false, problem: `Its stored records couldn't be checked:\n\n${stderr.trim()}`, misfit: false };
+  // Its error can quote a stored value.
+  if (code !== 0) return { keepsData: false, problem: onRecords ? "Its stored records couldn't be checked." : `Its stored records couldn't be checked:\n\n${stderr.trim()}`, misfit: false };
   // The app's code may print as it loads, ahead of the report.
   const report = JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as DataReport;
   const problem = dataProblem(report);
@@ -113,6 +130,6 @@ async function withLogs(container: string, reason: string): Promise<Trial> {
   return { ok: false, problem: `${reason}\n\nIts logs:\n${`${stdout}${stderr}`.trim() || "(none)"}` };
 }
 
-async function withoutLogs(_container: string, reason: string): Promise<Trial> {
+function withoutLogs(reason: string): Trial {
   return { ok: false, problem: `${reason}\n\nIts logs are left out, as it ran on people's records.` };
 }

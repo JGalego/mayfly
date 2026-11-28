@@ -67,7 +67,7 @@ describe("the Podman builder", () => {
     assert.deepEqual(stored(tally, volume), { "visit:a": { count: 1 }, "visit:b": { count: 5 } });
   });
 
-  it("leaves out the logs of a version that fails on people's records, which they may show", async () => {
+  it("leaves out the logs of a version that fails on people's records, which they may show, and sends those of a run on none", async () => {
     const volume = "mayfly-logged-data";
     removed.push(volume);
     const tally = await builder.build("logged", readFileSync("test/fixtures/tally-app/routes.ts", "utf8"));
@@ -76,7 +76,8 @@ describe("the Podman builder", () => {
 
     const trial = await buildAndTry("logging", 'console.log("visit:a counts 1");\nthrow new Error("no config file");\n', volume);
 
-    assert.deepEqual(trial, { ok: false, problem: "It did not start: its health check never passed.\n\nIts logs are left out, as it ran on people's records." });
+    assert.equal(trial.ok, false);
+    assert.match(trial.ok ? "" : trial.problem, /^It did not start: its health check never passed\.\n\nIts logs are left out, as it ran on people's records\.\n\nOn no records:\n\nIt did not start[\s\S]*no config file/);
   });
 
   it("copies the records on a volume in place of another's, exports and deletes them, and copies nothing from one that doesn't exist", async () => {
