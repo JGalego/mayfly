@@ -7,8 +7,8 @@ import { mayflyName, SIGN_IN } from "../../core/names.ts";
 import { execProbe } from "../../core/probe.ts";
 import { PASSWORD_PAGE } from "./password-page.ts";
 
-// Pinned: v2.45 is the first release that gives static users groups.
-const IMAGE = "ghcr.io/dexidp/dex:v2.46.1";
+// Pinned by digest, whatever the tag comes to name. v2.45 is the first release that gives static users groups.
+const IMAGE = "ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab";
 const NAME = mayflyName(SIGN_IN);
 export const DEX_POD = NAME;
 const CONFIG = `${NAME}-config`;

@@ -33,7 +33,7 @@ describe("the pod Mayfly runs for an app", () => {
       ["auth-proxy", "app"],
     );
     assert.equal(app.image, "localhost/mayfly-expenses:1");
-    assert.match(proxy.image, /oauth2-proxy:v\d+\.\d+\.\d+$/);
+    assert.match(proxy.image, /oauth2-proxy:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
   });
 
   it("publishes only the proxy, and only on loopback", () => {
