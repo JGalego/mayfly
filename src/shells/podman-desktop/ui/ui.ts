@@ -943,8 +943,9 @@ function renderChat(state: State, app: AppView | undefined): void {
   for (const live of document.querySelectorAll<HTMLElement>(".live")) scrollToEnd(live);
   request.placeholder = app === undefined ? "Describe the app you need" : "Ask for a change or type / for commands";
   request.disabled = removing;
-  // The model's work can stop until a version deploys.
-  const stoppable = state.working !== null && ["create", "change", "ask"].includes(state.working.kind) && state.working.steps.at(-1)?.kind !== "deploying";
+  // The model's work can stop until a version deploys, from where it shows.
+  const work = state.working;
+  const stoppable = work !== null && work.app === (app?.name ?? null) && ["create", "change", "ask"].includes(work.kind) && work.steps.at(-1)?.kind !== "deploying";
   element<HTMLButtonElement>("send").disabled = state.working !== null;
   element("send").hidden = stoppable;
   element("stop").hidden = !stoppable;
