@@ -80,7 +80,8 @@ describe("the engine on Podman with Dex", () => {
 
     writes = { name: "visits", fixture: "tally-strict" };
     const refused = await engine.change("visits", "note the first visit");
-    assert.match(refused.conversation.at(-1)?.text ?? "", /1 `visit:` record has no `first`/);
+    assert.partialDeepStrictEqual(refused.conversation.at(-1), { from: "mayfly", failed: true });
+    assert.match(refused.versions.at(-1)?.problem ?? "", /1 `visit:` record has no `first`/);
     images.push(...imagesOf(await store.load()));
     assert.match((await browser.get(app.url)).body, /Visits: 4/);
 
