@@ -11,7 +11,8 @@ from diagrams.onprem.identity import Dex
 
 HERE = Path(__file__).parent
 
-GRAPH = {"fontname": "Helvetica", "pad": "1.1", "nodesep": "0.9", "ranksep": "1.4", "splines": "spline"}
+# Straight lines, bent only to go round a box.
+GRAPH = {"fontname": "Helvetica", "pad": "1.1", "nodesep": "0.9", "ranksep": "1.4", "splines": "polyline"}
 NODE = {"fontname": "Helvetica", "fontsize": "18"}
 EDGE = {"fontname": "Helvetica", "fontsize": "16", "color": "#6b7280", "fontcolor": "#374151"}
 TAILNET = {"style": "dashed"}
@@ -38,7 +39,8 @@ def link(label: str = "", **style: str) -> Edge:
 
 with Diagram("", filename=str(HERE / "architecture"), outformat="png", show=False, direction="LR", graph_attr=GRAPH, node_attr=NODE, edge_attr=EDGE):
     phone = Mobile(label("Your phone", "and people you share with"))
-    model = Custom(label("Model provider", "OpenAI-compatible"), logo("openai"))
+    # The four logos side by side in one image, so they stay in a row at even spaces, as wide as they need.
+    model = Custom(label("Model providers", "OpenAI or any compatible one"), logo("providers"), width="4.6")
     mail = Custom(label("Your mail server", "if you add one"), logo("mail"))
 
     with Cluster("Your computer", graph_attr=BOX):
@@ -55,7 +57,7 @@ with Diagram("", filename=str(HERE / "architecture"), outformat="png", show=Fals
                 # Two containers of the same image, one for each way in: drawn as one, so no lines cross.
                 doors = Oauth2Proxy(label("oauth2-proxy", "a door per way in"))
                 app = Custom(label("Generated app", "Hono on Node.js"), logo("hono"))
-                records = Custom(label("Records", "on a volume of its own"), logo("sqlite"))
+                records = Custom(label("Records", "its own volume"), logo("sqlite"))
 
             with Cluster("Sign-in", graph_attr=BOX):
                 dex = Dex(label("Dex"))
