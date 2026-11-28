@@ -127,6 +127,20 @@ describe("the phone page's server", () => {
     assert.equal(await Promise.race([body, new Promise((resolve) => setTimeout(() => resolve("still open"), 1000))]), "ended");
   });
 
+  it("ends a phone's stream when checking it fails, and carries on with the rest", async () => {
+    let checks = 0;
+    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, paired: async () => (++checks === 3 ? Promise.reject(new Error("state file busy")) : true) } });
+    // The first check lets it in, and the second passes the state it starts with.
+    const response = await fetch(`${url}/events`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const reader = response.body!.getReader();
+    await reader.read();
+
+    await pages.post(state);
+    await pages.post(state);
+
+    assert.equal(await Promise.race([reader.read().then(({ done }) => (done ? "ended" : "still open")), new Promise((resolve) => setTimeout(() => resolve("still open"), 1000))]), "ended");
+  });
+
   it("hands the controller what the phone may ask, and refuses the rest", async () => {
     const { url, handled } = await serve();
     const post = (message: unknown) => fetch(`${url}/messages`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: JSON.stringify(message) });

@@ -87,6 +87,15 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(calls, []);
   });
 
+  it("takes the next request after a post failed as work started", async () => {
+    const { handle, calls } = setUp({ apps: [lunch], postFails: ["state file busy"] });
+
+    await handle({ type: "send", app: "lunch-split", request: "add tips" });
+    await handle({ type: "send", app: "lunch-split", request: "add tips" });
+
+    assert.deepEqual(calls, ["change lunch-split add tips"]);
+  });
+
   it("shows each step of the work as it happens", async () => {
     const { handle, posted } = setUp({ apps: [], steps: [writing, { kind: "wrote", routes: "x" }] });
 
@@ -870,9 +879,11 @@ interface Options {
   signInFails?: string;
   /** Why an email doesn't go, if it doesn't. */
   sendFails?: string;
+  /** Why the next posts to the pages fail, one each, as when the state can't be read once. */
+  postFails?: string[];
 }
 
-function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, signInFails, sendFails }: Options) {
+function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails }: Options) {
   let phoneHost: string | null = null;
   let phoneCreation = false;
   let phones = [...paired];
@@ -1013,9 +1024,13 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
   };
   /** The files the person saved, unless they cancel the dialog. */
   const saved = { files: [] as [string, string][], cancel: false };
+  const postFailures = [...postFails];
   const handle = createController({
     engine,
-    post: async (message) => void posted.push(message),
+    post: async (message) => {
+      posted.push(message);
+      if (postFailures.shift() !== undefined) throw new Error("state file busy");
+    },
     notify: (note) => void notes.push(note),
     openExternal: async (url) => void opened.push(url),
     copy: async (text) => void copied.push(text),

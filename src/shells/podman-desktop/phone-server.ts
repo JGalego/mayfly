@@ -129,11 +129,14 @@ async function stream(token: string, response: ServerResponse, ports: PhoneServe
   let last = Promise.resolve();
   const close = ports.pages.open((message) => {
     if ((message.type === "notice" || message.type === "error") && fromPhone.getStore() !== true) return last;
-    last = last.then(async () => {
-      // The controller shows the state after every change, forgetting a phone included, so this is where a forgotten phone stops.
-      if (message.type === "state" && !(await ports.phones.paired(token))) return void response.end();
-      write(response, message);
-    });
+    last = last
+      .then(async () => {
+        // The controller shows the state after every change, forgetting a phone included, so this is where a forgotten phone stops.
+        if (message.type === "state" && !(await ports.phones.paired(token))) return void response.end();
+        write(response, message);
+      })
+      // A phone that can't be checked hears no more, and the phone connects again. What follows for the others carries on.
+      .catch(() => void response.end());
     return last;
   });
   response.on("close", () => {

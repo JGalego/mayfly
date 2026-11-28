@@ -300,8 +300,9 @@ function note(session: Session, level: Activity["level"], text: string): void {
 async function run(work: Omit<Progress, "since" | "steps"> & { kind: keyof typeof DONE }, session: Session, job: (watch: Watcher) => Promise<AppView>): Promise<AppView> {
   session.working = { ...work, since: Date.now(), steps: [] };
   note(session, "info", `Started: ${work.request}`);
-  await showState(session);
-  const app = await job((step) => showProgress(step, session))
+  // Shown as part of the work, so if even that fails, Mayfly isn't left busy.
+  const app = await showState(session)
+    .then(() => job((step) => showProgress(step, session)))
     .catch((error: unknown) => {
       session.notify({ text: `Could not finish “${work.request}”: ${error instanceof Error ? error.message : String(error)}`, failed: true, seen: session.focused });
       throw error;
