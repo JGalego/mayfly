@@ -374,7 +374,7 @@ function send(): void {
   const typed = parse(text);
   if (typed.kind === "unknown") return showError(`There's no /${typed.name} command`);
   if (typed.kind === "command") return runCommand(typed.command, typed.argument);
-  if (state === undefined || state.working !== null) return;
+  if (busy()) return;
   const files = attached.take();
   lastSent = { app: view.kind === "app" ? view.name : null, request: text, ...(view.kind === "new" && newAppModel !== undefined ? { model: newAppModel } : {}), ...(files.length === 0 ? {} : { files }) };
   setRequest("");
@@ -608,7 +608,7 @@ function runCommand(command: Command, argument: string): void {
   const app = view.name;
   const typed = request.value.trim();
   if (command.name === "rename") return askToRename(app, argument, typed);
-  if (state?.working !== null) return;
+  if (busy()) return;
   setRequest("");
   if (command.name !== "ask") return startWork({ type: command.name, app }, typed);
   // Files in the composer go with a question, as with a request.
@@ -624,7 +624,7 @@ function askToRename(app: string, to: string, typed: string): void {
   dialog.addEventListener(
     "close",
     () => {
-      if (dialog.returnValue !== "rename") return;
+      if (dialog.returnValue !== "rename" || busy()) return;
       setRequest("");
       startWork({ type: "rename", app, name: to }, typed);
     },
@@ -645,11 +645,18 @@ function followRename(from: string, to: string): void {
 
 /** Starts work on an app, unless other work is under way. If it fails, the conversation says why, and what was typed for it comes back. */
 function startWork(message: Extract<FromUi, { readonly app: string }>, typed = "", files: readonly Upload[] = []): void {
-  if (state?.working !== null) return;
+  if (busy()) return;
   lastSent = { app: message.app, request: typed, ...(files.length === 0 ? {} : { files }) };
   failed = undefined;
   hideBanner();
   post(message);
+}
+
+/** Whether other work is under way, saying so, so what was typed stays for when it's done. */
+function busy(): boolean {
+  if (state?.working === null) return false;
+  showError("Wait for the request in progress to finish");
+  return true;
 }
 
 function useModelNamed(label: string): void {

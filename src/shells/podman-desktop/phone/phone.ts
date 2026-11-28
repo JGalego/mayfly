@@ -42,12 +42,14 @@ let shown: string | null = null;
 /** Whether this phone asked for a new app, which it then opens once made. */
 let creating = false;
 let link: Link | undefined;
+let online = false;
 
 const markCommand = markCommands(element("request"), element("request-backdrop"));
 const attached = uploads({ input: element("file-input"), button: element("attach"), list: element("pending-files"), composer: element("composer") }, (why) => notify(why, true), fitPhoto);
 
 addIcons(document.body);
 element("back").addEventListener("click", () => show(null));
+element("request").addEventListener("input", fitSend);
 element("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   void submit();
@@ -115,8 +117,9 @@ function status(now: LinkStatus): void {
   const line = element("link-status");
   line.hidden = now === "online";
   line.textContent = now === "connecting" ? "Connecting to Mayfly…" : "Mayfly needs the computer awake with Podman Desktop open";
-  element("send").toggleAttribute("disabled", now !== "online");
-  if (now === "online") void send({ type: "health" });
+  online = now === "online";
+  fitSend();
+  if (online) void send({ type: "health" });
 }
 
 function unpaired(why: string): void {
@@ -146,6 +149,13 @@ function render(): void {
   element<HTMLTextAreaElement>("request").placeholder = app === undefined ? "Describe an app to make" : "Ask for a change or /ask a question";
   if (app === undefined) renderHome();
   else renderChat(app);
+  fitSend();
+}
+
+// Mayfly takes one request at a time, and a request needs words, so Send waits for both rather than lose what was typed.
+function fitSend(): void {
+  const empty = element<HTMLTextAreaElement>("request").value.trim() === "";
+  element<HTMLButtonElement>("send").disabled = !online || working !== null || empty;
 }
 
 function renderHome(): void {
@@ -183,6 +193,7 @@ function askedTurn(work: Progress): HTMLLIElement[] {
 
 async function submit(): Promise<void> {
   const box = element<HTMLTextAreaElement>("request");
+  if (element<HTMLButtonElement>("send").disabled) return;
   const files = attached.take();
   const message = messageFor(box.value.trim(), files);
   if (message === undefined) return attached.put(files);
@@ -191,6 +202,7 @@ async function submit(): Promise<void> {
     await send(message);
     box.value = "";
     markCommand();
+    fitSend();
   } catch (error) {
     creating = false;
     attached.put(files);
@@ -202,7 +214,7 @@ async function submit(): Promise<void> {
 function messageFor(text: string, files: readonly Upload[]): FromUi | undefined {
   const typed = parse(text);
   const withFiles = files.length === 0 ? {} : { files };
-  if (typed.kind === "request") return text === "" && files.length === 0 ? undefined : { type: "send", app: shown, request: text, ...withFiles };
+  if (typed.kind === "request") return text === "" ? undefined : { type: "send", app: shown, request: text, ...withFiles };
   if (typed.kind === "unknown") return void notify(`There's no /${typed.name} command`, true);
   const { name } = typed.command;
   if (!ON_THE_PHONE.has(name)) return void notify(`Use /${name} in Mayfly on the computer`, true);
