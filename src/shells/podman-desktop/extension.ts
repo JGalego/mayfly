@@ -207,6 +207,7 @@ function keyStore(secrets: api.SecretStorage): KeyStore {
     get: (endpoint) => secrets.get(secretFor(endpoint)),
     has: async (endpoint) => Boolean(await secrets.get(secretFor(endpoint))),
     save: (endpoint, key) => secrets.store(secretFor(endpoint), key),
+    delete: (endpoint) => secrets.delete(secretFor(endpoint)),
   };
 }
 

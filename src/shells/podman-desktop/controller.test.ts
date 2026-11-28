@@ -1049,6 +1049,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     keys: {
       has: async (endpoint) => keys.has(endpoint),
       save: async (endpoint, key) => void (savedKeys.push([endpoint, key]), keys.add(endpoint)),
+      delete: async (endpoint) => void keys.delete(endpoint),
     },
     mail: {
       account: async () => account,

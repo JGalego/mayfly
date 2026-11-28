@@ -48,7 +48,7 @@ export interface ControllerPorts {
   /** Checks that Mayfly has everything it needs, telling what it has found so far as it goes. */
   readonly doctor: (tell: (sofar: Examination) => void) => Promise<Examination>;
   /** API keys, each kept for the endpoint it was given for. */
-  readonly keys: { has(endpoint: string): Promise<boolean>; save(endpoint: string, key: string): Promise<void> };
+  readonly keys: { has(endpoint: string): Promise<boolean>; save(endpoint: string, key: string): Promise<void>; delete(endpoint: string): Promise<void> };
   readonly mail: MailPorts["mail"];
 }
 

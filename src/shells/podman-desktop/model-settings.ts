@@ -8,7 +8,7 @@ const MAX_NAME = 40;
 /** Where the models are kept, and the API keys, each for the endpoint it was given for. */
 export interface ModelPorts {
   readonly settings: { models(): Models; saveModels(models: Models): Promise<void> };
-  readonly keys: { has(endpoint: string): Promise<boolean>; save(endpoint: string, key: string): Promise<void> };
+  readonly keys: { has(endpoint: string): Promise<boolean>; save(endpoint: string, key: string): Promise<void>; delete(endpoint: string): Promise<void> };
 }
 
 /** Adds a model, or changes one, and keeps its key if one came with it. Returns what is wrong with it, if anything. */
@@ -22,15 +22,24 @@ export async function saveModel(setting: ModelSetting, apiKey: string, { setting
   const models = exists ? current.models.map((model) => (model.id === saved.id ? saved : model)) : [...current.models, saved];
   await settings.saveModels({ ...current, models });
   if (apiKey !== "") await keys.save(endpointOf(saved), apiKey);
+  await forgetUnusedKeys(current.models, models, keys);
   return undefined;
 }
 
 /** Forgets a model. Apps it wrote carry on with the default one. */
-export async function removeModel(id: string, { settings }: ModelPorts): Promise<string | undefined> {
+export async function removeModel(id: string, { settings, keys }: ModelPorts): Promise<string | undefined> {
   const current = settings.models();
   if (id === current.default) return "Make another model the default before removing this one";
-  await settings.saveModels({ ...current, models: current.models.filter((model) => model.id !== id) });
+  const models = current.models.filter((model) => model.id !== id);
+  await settings.saveModels({ ...current, models });
+  await forgetUnusedKeys(current.models, models, keys);
   return undefined;
+}
+
+/** Deletes the keys of endpoints no model uses any more, so one added there later doesn't use a key it wasn't given. */
+async function forgetUnusedKeys(before: readonly ModelSetting[], after: readonly ModelSetting[], keys: ModelPorts["keys"]): Promise<void> {
+  const used = new Set(after.map(endpointOf));
+  for (const endpoint of new Set(before.map(endpointOf))) if (!used.has(endpoint)) await keys.delete(endpoint);
 }
 
 export async function makeDefault(id: string, { settings }: ModelPorts): Promise<void> {

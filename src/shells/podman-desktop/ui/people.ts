@@ -15,6 +15,8 @@ const TAILSCALE_MACHINES = "https://login.tailscale.com/admin/machines";
 
 let post: Post = () => {};
 let redraw = (): void => {};
+/** Hides every password on the page, the owner's beside the app too: one Hide is enough wherever it shows. */
+let hideEverywhere = (): void => {};
 /** The address Mayfly sends email from, as the People section last showed it. */
 let sender: string | null = null;
 /** Someone's password on show, and what hides it again. */
@@ -30,9 +32,10 @@ let peopleBuilt = "";
 let shareBuilt = "";
 
 /** Wires the People section of Settings and the Share popover to the extension. */
-export function setUpPeople(send: Post, rerender: () => void, openPeople: () => void): void {
+export function setUpPeople(send: Post, rerender: () => void, openPeople: () => void, hideAll: () => void): void {
   post = send;
   redraw = rerender;
+  hideEverywhere = hideAll;
   element("person-form").addEventListener("submit", (event) => {
     event.preventDefault();
     post({ type: "add-person", email: element<HTMLInputElement>("person-email").value });
@@ -66,7 +69,7 @@ export function settleSharing(): void {
 
 export function showPersonPassword(email: string, password: string): void {
   if (shown !== undefined) window.clearTimeout(shown.timer);
-  shown = { email, password, timer: window.setTimeout(hidePassword, PASSWORD_SHOWN_MS) };
+  shown = { email, password, timer: window.setTimeout(hideEverywhere, PASSWORD_SHOWN_MS) };
   redraw();
 }
 
@@ -174,7 +177,7 @@ function card(email: string, facts: HTMLElement, actions: HTMLElement, save: Sav
 
 function showing(email: string, show: () => void): HTMLButtonElement {
   const on = shown?.email === email;
-  return action(on ? "eye-off" : "eye", on ? "Hide" : "Show", `${on ? "Hide" : "Show"} ${email}'s password`, () => (on ? hidePassword() : show()));
+  return action(on ? "eye-off" : "eye", on ? "Hide" : "Show", `${on ? "Hide" : "Show"} ${email}'s password`, () => (on ? hideEverywhere() : show()));
 }
 
 function edit(email: string, what: "password" | "email"): void {
@@ -205,7 +208,7 @@ function editor(email: string, what: "password" | "email", save: Save): HTMLForm
   });
   // The editor stays until the save goes through, so a refused password can be changed rather than typed again.
   const done = (value: string | undefined): void => {
-    if (shown?.email === email) hidePassword();
+    if (shown?.email === email) hideEverywhere();
     save(value, what);
   };
   const random = h("button", "secondary", "Make one");
@@ -246,8 +249,10 @@ function disarm(): void {
   armed = undefined;
 }
 
-function hidePassword(): void {
-  if (shown !== undefined) window.clearTimeout(shown.timer);
+/** Hides the password shown in People, if any. */
+export function hidePersonPassword(): void {
+  if (shown === undefined) return;
+  window.clearTimeout(shown.timer);
   shown = undefined;
   redraw();
 }

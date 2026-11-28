@@ -28,7 +28,7 @@ import { renderStatusbar, setUpStatusbar } from "./statusbar.ts";
 import { openForm, renderModels, savedModel, setUpModels } from "./models.ts";
 import { popover } from "./popover.ts";
 import { passwordCard, PASSWORD_SHOWN_MS } from "./password-card.ts";
-import { offerEmail, renderPeople, renderShare, savedPerson, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
+import { hidePersonPassword, offerEmail, renderPeople, renderShare, savedPerson, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
 import { renderMail, savedMail, setUpMail } from "./mail.ts";
 import { qrCode } from "./qr.ts";
 import { onPhone } from "../../../core/phone.ts";
@@ -139,7 +139,7 @@ setUpStatusbar((tab) => go({ kind: "settings", tab }));
 popover(element("show-sign-in"), element("sign-in-popover"));
 popover(element("show-phone"), element("phone-popover"));
 popover(element("show-share"), element("share-popover"));
-setUpPeople(post, () => render(), () => go({ kind: "settings", tab: "people" }));
+setUpPeople(post, () => render(), () => go({ kind: "settings", tab: "people" }), hidePassword);
 setUpMail(post, () => render());
 // In a narrow window the sidebar is a drawer: the menu button opens it, and Esc, a click elsewhere or going anywhere closes it.
 element("show-sidebar").addEventListener("click", () => showSidebar(!document.body.classList.contains("sidebar-open")));
@@ -355,6 +355,8 @@ function go(next: View): void {
   showSidebar(false);
   const arriving = next.kind === "settings" && view.kind !== "settings";
   drafts.set(draftKey(view), request.value);
+  // A password stays on the screen it was shown on, and no longer in a hidden part of the page.
+  if (next.kind !== view.kind) hidePassword();
   view = next;
   setRequest(drafts.get(draftKey(view)) ?? "");
   hideBanner();
@@ -409,10 +411,12 @@ function showPassword(password: string): void {
   showingPassword(password);
 }
 
+/** Hides every password on show: the owner's beside the app and in People, and anyone else's. */
 function hidePassword(): void {
   window.clearTimeout(passwordShown);
   passwordShown = undefined;
   showingPassword(undefined);
+  hidePersonPassword();
 }
 
 function showingPassword(password: string | undefined): void {
