@@ -110,8 +110,9 @@ function run(cli: string, args: readonly string[]): Promise<Result | "missing"> 
     const child = spawn(cli, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk));
-    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk));
+    // Decoded as a stream, so a character split across two chunks stays whole.
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
     const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
     child.on("error", (error: NodeJS.ErrnoException) => {
       clearTimeout(timer);

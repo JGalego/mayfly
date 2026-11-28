@@ -23,8 +23,9 @@ export function run(args: readonly string[], input = ""): Promise<Result> {
     const child = spawn("podman", args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk));
-    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk));
+    // Decoded as a stream, so a character split across two chunks stays whole.
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
     child.on("error", (error: NodeJS.ErrnoException) => reject(error.code === "ENOENT" ? notFound() : error));
     child.on("close", (code) => resolve({ code, stdout, stderr }));
     child.stdin.end(input);
