@@ -1,7 +1,7 @@
 import type { AppView } from "../../../engine/engine.ts";
 import type { Backup } from "../../../engine/state.ts";
 import { nameChip } from "./chips.ts";
-import { h } from "./dom.ts";
+import { focusKeys, h } from "./dom.ts";
 import { when } from "./format.ts";
 import { icon } from "./icons.ts";
 
@@ -35,7 +35,7 @@ function backupCard(backup: Backup, idle: boolean, actions: DataActions): HTMLEl
   restore.disabled = !idle;
   restore.addEventListener("click", () => (waiting ? (disarm(), actions.restore(backup.id)) : arm(backup.id, actions.redraw)));
   const facts = h("div", "backup-facts", h("span", "", nameChip(backup.id), " ", when(backup.at)), h("span", "quiet", ...before(backup)));
-  return h("li", "backup-card", facts, restore);
+  return h("li", "backup-card", facts, focusKeys(restore, `restore:${backup.id}`));
 }
 
 /**
@@ -47,7 +47,7 @@ export function undoOffer(backup: string, head: string, undo: () => void, redraw
   const go = h("button", waiting ? "secondary destructive armed" : "secondary destructive", ...(waiting ? ["Confirm undo"] : ["Undo with backup ", nameChip(backup)]));
   go.type = "button";
   go.addEventListener("click", () => (waiting ? (disarm(), undo()) : arm(backup, redraw)));
-  return h("div", "undo-offer", h("p", "quiet", "It puts back the data from before version ", nameChip(head), " and keeps today's as a backup"), go);
+  return h("div", "undo-offer", h("p", "quiet", "It puts back the data from before version ", nameChip(head), " and keeps today's as a backup"), focusKeys(go, `undo:${backup}`));
 }
 
 /** The backup whose button was clicked once and waits for the second click, for whoever draws it to know. */

@@ -3,7 +3,7 @@ import type { ModelCall, Turn } from "../../../engine/state.ts";
 import type { FromUi, ToUi, Upload, Work } from "../messages.ts";
 import type { Examination } from "../doctor.ts";
 import type { ModelView } from "../messages.ts";
-import { h } from "./dom.ts";
+import { focusKeys, h, keepingFocus } from "./dom.ts";
 import { changes, codeView } from "./code.ts";
 import { codeEditor } from "./editor.ts";
 import { findBar } from "./find-bar.ts";
@@ -739,6 +739,10 @@ function pickModel(): void {
 }
 
 function render(): void {
+  keepingFocus(draw);
+}
+
+function draw(): void {
   if (state === undefined) return;
   const app = shownApp();
   element("loading").hidden = true;
@@ -786,7 +790,7 @@ function pairedPhone({ id, name, pairedAt }: PhoneView): HTMLLIElement {
   forget.type = "button";
   forget.addEventListener("click", () => post({ type: "forget-phone", id }));
   const facts = h("div", "person-facts", h("span", "person-email", name), h("span", "quiet", `Paired ${new Date(pairedAt).toLocaleDateString()}`));
-  return h("li", "phone-card", icon("phone"), facts, forget);
+  return h("li", "phone-card", icon("phone"), facts, focusKeys(forget, `phone:${id}`));
 }
 
 /** The pairing code, as a QR code for the phone's camera, until it expires. Never as text: it works once, for whoever has it. */
@@ -864,7 +868,7 @@ function appItem(app: AppView, { colour, meaning }: Light): HTMLLIElement {
   star.title = app.starred ? "Remove from favourites" : "Add to favourites";
   star.setAttribute("aria-pressed", String(app.starred));
   star.addEventListener("click", () => post({ type: "star", app: app.name, starred: !app.starred }));
-  return h("li", "app-item", control, star);
+  return h("li", "app-item", focusKeys(control, `app:${app.name}`), focusKeys(star, `star:${app.name}`));
 }
 
 function renderChat(state: State, app: AppView | undefined): void {

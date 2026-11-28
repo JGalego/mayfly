@@ -1,7 +1,7 @@
 import type { AppView } from "../../../engine/engine.ts";
 import type { FromUi, MailAbout } from "../messages.ts";
 import { nameChip } from "./chips.ts";
-import { h } from "./dom.ts";
+import { focusKeys, h } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { passwordCard, PASSWORD_SHOWN_MS } from "./password-card.ts";
 
@@ -166,7 +166,7 @@ function personCard(email: string): HTMLElement {
 type Save = (value: string | undefined, what: "password" | "email") => void;
 
 function card(email: string, facts: HTMLElement, actions: HTMLElement, save: Save): HTMLElement {
-  const item = h("li", "person-card", facts, actions);
+  const item = h("li", "person-card", facts, focusKeys(actions, `person:${email}`));
   if (shown?.email === email) item.append(h("div", "password-shown", ...passwordCard(shown.password)));
   if (editing?.email === email) item.append(editor(email, editing.what, save));
   return item;

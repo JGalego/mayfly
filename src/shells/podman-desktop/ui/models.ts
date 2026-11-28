@@ -2,7 +2,7 @@ import type { ModelCheck } from "../doctor.ts";
 import type { FromUi, ModelView, ToUi } from "../messages.ts";
 import { isProvider, PROVIDERS } from "../settings.ts";
 import { findingMark } from "./doctor-view.ts";
-import { h, keepTime } from "./dom.ts";
+import { focusKeys, h, keepTime } from "./dom.ts";
 
 type State = Extract<ToUi, { type: "state" }>;
 
@@ -84,7 +84,7 @@ function modelCard(model: ModelView, isDefault: boolean, check: HTMLElement[], p
     }),
     ...(isDefault ? [] : [button("Remove", () => post({ type: "remove-model", id: model.id }), true)]),
   ];
-  return h("li", "model-card", monogram(where), h("div", "model-facts", name, facts, ...check), h("div", "model-actions", ...actions));
+  return h("li", "model-card", monogram(where), h("div", "model-facts", name, facts, ...check), focusKeys(h("div", "model-actions", ...actions), `model:${model.id}`));
 }
 
 /** The provider's first letter on a tint of its own, so each provider looks the same wherever it shows. */
