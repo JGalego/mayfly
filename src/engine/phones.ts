@@ -17,9 +17,16 @@ export function offerPairing(now: number): { readonly code: string; readonly off
   return { code, offer: { codeHash: hashOf(code), expires: now + PAIRING_LIFETIME_MS } };
 }
 
+export const CODE_REFUSED = "This pairing code doesn't work";
+
+/** Whether a code is the one on offer, while it lasts. */
+export function codeWorks(offer: PairingOffer | null, code: string, now: number): boolean {
+  return offer !== null && now <= offer.expires && hashOf(code) === offer.codeHash;
+}
+
 /** Pairs the phone that brought the code: the token it keeps, and the state with the token's hash. */
 export function withPhone(state: State, offer: PairingOffer | null, code: string, name: string, now: number): { readonly state: State; readonly token: string; readonly phone: PairedPhone } {
-  if (offer === null || now > offer.expires || hashOf(code) !== offer.codeHash) throw new Error("This pairing code doesn't work. Show a new one on the computer.");
+  if (!codeWorks(offer, code, now)) throw new Error(CODE_REFUSED);
   const token = randomBytes(32).toString("base64url");
   const phone = { id: randomBytes(4).toString("hex"), name: name.trim().slice(0, NAME_LENGTH) || "Phone", pairedAt: now, tokenHash: hashOf(token) };
   return { state: { ...state, phones: [...state.phones, phone] }, token, phone };

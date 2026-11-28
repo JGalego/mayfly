@@ -9,6 +9,10 @@ import { forPhone, phoneMayAsk } from "./phone-page.ts";
 // Four 5 MB photos, the most a request takes, in base64, with room for the words.
 const MAX_MESSAGE = 28 * 1024 * 1024;
 const MAX_PAIRING = 1024;
+// A phone page holds one stream, and a few more while a phone wakes up and connects again before the old one has ended.
+const MAX_STREAMS = 3;
+// Plenty for the owner's phones, and a bound on what anyone on the tailnet can hold open.
+const MAX_CONNECTIONS = 64;
 const SECURITY_HEADERS = {
   "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
@@ -30,7 +34,7 @@ export interface PhoneServerPorts {
   readonly handle: (message: unknown) => Promise<void>;
   readonly pages: Pick<Pages, "open">;
   readonly phones: {
-    /** Pairs the phone that brought the code, and returns the token it keeps. Throws, saying why, when the code doesn't work. */
+    /** Pairs the phone that brought the code, and returns the token it keeps. Throws when the code doesn't work. */
     pair(code: string, name: string): Promise<string>;
     paired(token: string): Promise<boolean>;
   };
@@ -71,9 +75,11 @@ export interface PhoneServer {
  * who reaches the port, so everything but the page's files and pairing needs a paired phone's token.
  */
 export async function startPhoneServer(ports: PhoneServerPorts, candidates: readonly number[]): Promise<PhoneServer> {
+  const streams = new Map<string, ServerResponse[]>();
   const server = createServer((request, response) => {
-    answer(request, response, ports).catch(() => end(response, 500));
+    answer(request, response, ports, streams).catch(() => end(response, 500));
   });
+  server.maxConnections = MAX_CONNECTIONS;
   const port = await listenOnFirstFree(server, candidates);
   return {
     port,
@@ -86,7 +92,7 @@ export async function startPhoneServer(ports: PhoneServerPorts, candidates: read
   };
 }
 
-async function answer(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts): Promise<void> {
+async function answer(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, streams: Map<string, ServerResponse[]>): Promise<void> {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
   const path = new URL(request.url ?? "/", "http://phone").pathname;
   const route = `${request.method} ${path}`;
@@ -94,7 +100,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
   if (path === "/events" || path === "/messages") {
     const token = bearerToken(request);
     if (token === undefined || !(await ports.phones.paired(token))) return end(response, 401);
-    if (route === "GET /events") return stream(token, response, ports);
+    if (route === "GET /events") return stream(token, response, ports, streams);
     if (route === "POST /messages") return take(request, response, ports);
     return end(response, 405);
   }
@@ -107,21 +113,35 @@ async function pair(request: IncomingMessage, response: ServerResponse, ports: P
   if (typeof code !== "string") return end(response, 400);
   try {
     json(response, 200, { token: await ports.phones.pair(code, phoneName(request.headers["user-agent"] ?? "")) });
-  } catch (error) {
-    json(response, 403, { error: error instanceof Error ? error.message : String(error) });
+  } catch {
+    // Nothing more: the phone asks for a new code, and an error's text is the computer's business.
+    end(response, 403);
   }
 }
 
 // Each phone has its own stream, so the controller's one broadcast reaches it as it reaches Mayfly's tab.
-async function stream(token: string, response: ServerResponse, ports: PhoneServerPorts): Promise<void> {
+async function stream(token: string, response: ServerResponse, ports: PhoneServerPorts, streams: Map<string, ServerResponse[]>): Promise<void> {
   response.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
-  const close = ports.pages.open(async (message) => {
-    if ((message.type === "notice" || message.type === "error") && fromPhone.getStore() !== true) return;
-    // The controller shows the state after every change, forgetting a phone included, so this is where a forgotten phone stops.
-    if (message.type === "state" && !(await ports.phones.paired(token))) return void response.end();
-    write(response, message);
+  const open = [...(streams.get(token) ?? []), response];
+  for (const oldest of open.splice(0, open.length - MAX_STREAMS)) oldest.end();
+  streams.set(token, open);
+  // One message after another, as a state waits to check the phone and what follows it mustn't overtake it.
+  let last = Promise.resolve();
+  const close = ports.pages.open((message) => {
+    if ((message.type === "notice" || message.type === "error") && fromPhone.getStore() !== true) return last;
+    last = last.then(async () => {
+      // The controller shows the state after every change, forgetting a phone included, so this is where a forgotten phone stops.
+      if (message.type === "state" && !(await ports.phones.paired(token))) return void response.end();
+      write(response, message);
+    });
+    return last;
   });
-  response.on("close", close);
+  response.on("close", () => {
+    close();
+    const left = (streams.get(token) ?? []).filter((kept) => kept !== response);
+    if (left.length === 0) streams.delete(token);
+    else streams.set(token, left);
+  });
   // The state first, so a phone back from sleep catches up by connecting again.
   await ports.handle({ type: "ready" });
 }
@@ -155,17 +175,14 @@ function bearerToken(request: IncomingMessage): string | undefined {
 
 /** The body as JSON, or undefined once it has answered that the body is too big or not JSON. */
 async function bodyOf(request: IncomingMessage, limit: number, response: ServerResponse): Promise<unknown> {
+  // Refused from its declared length, unread. One that grows past the limit stops being read. Node's request timeout ends a body that never does.
+  if (Number(request.headers["content-length"] ?? 0) > limit) return tooBig(response);
   const chunks: Buffer[] = [];
   let size = 0;
-  // Read to the end, keeping nothing past the limit, so the phone hears why rather than a dropped connection.
-  // Node's request timeout ends a body that never does.
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size <= limit) chunks.push(chunk);
-  }
-  if (size > limit) {
-    end(response, 413);
-    return undefined;
+    if (size > limit) return tooBig(response);
+    chunks.push(chunk);
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -173,6 +190,13 @@ async function bodyOf(request: IncomingMessage, limit: number, response: ServerR
     end(response, 400);
     return undefined;
   }
+}
+
+function tooBig(response: ServerResponse): undefined {
+  // The connection closes after the answer, so what's left of the body is never read.
+  response.setHeader("connection", "close");
+  end(response, 413);
+  return undefined;
 }
 
 function isMessage(value: unknown): value is FromUi {

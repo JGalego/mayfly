@@ -40,13 +40,43 @@ describe("the phone page's server", () => {
     assert.deepEqual(paired, ["iPhone"]);
   });
 
-  it("says why a code doesn't work", async () => {
+  it("refuses a code that doesn't work with nothing more, whatever went wrong", async () => {
     const { url } = await serve();
 
     const response = await fetch(`${url}/pair`, { method: "POST", body: JSON.stringify({ code: "old-code" }) });
 
     assert.equal(response.status, 403);
-    assert.deepEqual(await response.json(), { error: "This pairing code doesn't work. Show a new one on the computer." });
+    assert.equal(await response.text(), "");
+  });
+
+  it("refuses a pairing bigger than a code says it is, without reading it", async () => {
+    const { url, paired } = await serve();
+
+    const response = await fetch(`${url}/pair`, { method: "POST", body: JSON.stringify({ code: "x".repeat(1024 * 1024) }) });
+
+    assert.equal(response.status, 413);
+    assert.deepEqual(paired, []);
+  });
+
+  it("keeps a phone to a few event streams, ending its oldest", async () => {
+    const { url } = await serve();
+    const open = () => fetch(`${url}/events`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const oldest = (await open()).text().then(() => "ended");
+
+    await Promise.all([open(), open(), open()]);
+
+    assert.equal(await Promise.race([oldest, new Promise((resolve) => setTimeout(() => resolve("still open"), 1000))]), "ended");
+  });
+
+  it("sends what the phone hears in the order it was said, though a state waits to check the phone", async () => {
+    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, paired: async (token) => (await new Promise((resolve) => setTimeout(resolve, 20)), token === TOKEN) } });
+    const progress: ToUi = { type: "progress", working: { app: "lunch", request: "add tips", kind: "change", since: 1, steps: [] } };
+    const lines = await linesFrom(`${url}/events`, 3, async () => {
+      void pages.post(state);
+      await pages.post(progress);
+    });
+
+    assert.deepEqual(lines.map((line) => (line as { type: string }).type), ["state", "state", "progress"]);
   });
 
   it("answers nothing else without a paired phone's token", async () => {
@@ -174,7 +204,7 @@ function ports(overrides: Partial<PhoneServerPorts> = {}) {
     pages,
     phones: {
       pair: async (code, name) => {
-        if (code !== "good-code") throw new Error("This pairing code doesn't work. Show a new one on the computer.");
+        if (code !== "good-code") throw new Error("This pairing code doesn't work");
         paired.push(name);
         return TOKEN;
       },

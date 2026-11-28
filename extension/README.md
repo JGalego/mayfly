@@ -40,7 +40,7 @@ With phone access on, Tailscale carries your phone's traffic, encrypted end to e
 
 ## Remove it
 
-`/remove` each app, which takes its pod, images and data with it after offering an export, and then uninstall Mayfly. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
+Turn off phone access, so Tailscale stops serving the apps and the phone page, then `/remove` each app, which takes its pod, images and data with it after offering an export, and uninstall Mayfly. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
 
 ## More
 

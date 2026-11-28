@@ -76,7 +76,7 @@ Mayfly sends these emails from your mail account once you add it under **Setting
 
 Each person has a sign-in group of their own. Each app lets in only yours and those of the people it's shared with, which you choose in the app. Taking someone off an app, removing them, or resetting their password restarts the apps involved and ends their sessions there. You stay signed in. Apps see who is signed in, so an app can treat you and others differently.
 
-To remove Mayfly, `/remove` each app, which takes its pod, images and data with it, and then uninstall the extension. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
+To remove Mayfly, turn off phone access, so Tailscale stops serving this computer's apps and the phone page, then `/remove` each app, which takes its pod, images and data with it, and uninstall the extension. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
 
 ## Why not Dyad?
 

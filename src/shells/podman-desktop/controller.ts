@@ -138,10 +138,14 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return setPhoneCreation(request.on, session);
     case "pair-phone":
       return offerPairing(session);
-    case "forget-phone":
-      await session.engine.forgetPhone(request.id);
+    case "forget-phone": {
+      // The engine stops the phone at once, and the state shown now ends its stream, though the save may wait behind other work.
+      const forgetting = session.engine.forgetPhone(request.id);
+      await showState(session);
+      await forgetting;
       note(session, "info", "Forgot a phone");
       return showState(session);
+    }
     case "start-stopped":
       return startStopped(session);
     case "updated":
@@ -440,8 +444,12 @@ async function setPhoneCreation(on: boolean, session: Session): Promise<void> {
 // A phone paired for the page has nothing to open once the page is gone, so none stays paired. They go first, so a private
 // network that won't stop serving the page leaves no phone able to use it, and the setting stays on for another try.
 async function stopPhoneCreation(session: Session): Promise<void> {
-  for (const phone of await session.engine.phones()) await session.engine.forgetPhone(phone.id);
-  await session.phonePage.stop();
+  const forgetting = Promise.all((await session.engine.phones()).map((phone) => session.engine.forgetPhone(phone.id)));
+  try {
+    await session.phonePage.stop();
+  } finally {
+    await forgetting;
+  }
   await session.settings.savePhoneCreation(false);
 }
 
@@ -543,9 +551,16 @@ async function showState(session: Session): Promise<void> {
 }
 
 // Messages come from the page, so each is checked for its shape before anything acts on it.
+// An app's name is at most 40 characters and a pod's has a prefix, so nothing named is longer than this.
+const MAX_NAME = 64;
+const NAMED = ["app", "name", "id", "version", "from", "model", "pod", "container"] as const;
+
 function readRequest(message: unknown): FromUi | undefined {
   if (typeof message !== "object" || message === null) return undefined;
-  const { type, app, request, question, name, apiKey, on, version, what, from, routes, message: words, model, id, pod, container, starred, email, url, files, shared, about, account, password } = message as Record<string, unknown>;
+  const fields = message as Record<string, unknown>;
+  // Names and ids are short, and they end up in the state, the activity log and notifications.
+  if (NAMED.some((key) => typeof fields[key] === "string" && fields[key].length > MAX_NAME)) return undefined;
+  const { type, app, request, question, name, apiKey, on, version, what, from, routes, message: words, model, id, pod, container, starred, email, url, files, shared, about, account, password } = fields;
   switch (type) {
     case "new-password": {
       if ((email !== undefined && typeof email !== "string") || (password !== undefined && typeof password !== "string")) return undefined;

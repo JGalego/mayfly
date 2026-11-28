@@ -12,10 +12,10 @@ describe("the phone's link to the computer", () => {
     assert.deepEqual(sent, [{ url: "/pair", body: '{"code":"good-code"}', authorization: null }]);
   });
 
-  it("says why a code doesn't work", async () => {
-    const { ports } = fakes(() => Response.json({ error: "This pairing code doesn't work. Show a new one on the computer." }, { status: 403 }));
+  it("asks for a new code when one doesn't work", async () => {
+    const { ports } = fakes(() => new Response(null, { status: 403 }));
 
-    await assert.rejects(pair("old-code", ports), /Show a new one on the computer/);
+    await assert.rejects(pair("old-code", ports), /Show a new code on the computer and scan it again/);
   });
 
   it("hears each line as a message, whole, however the stream breaks it up", () => {

@@ -12,7 +12,7 @@ import { parseAppName } from "../core/manifest.ts";
 import { PortTaken, type ContainerHealth, type ModelProvider, type PhoneNetworkStatus, type Ports } from "./ports.ts";
 import { chosenPassword, newPassword, newSecret } from "./secrets.ts";
 import { allowedGroups, EMAIL, findPerson, peopleOf, sharing, withNewPassword, withoutPerson, withPerson } from "./people.ts";
-import { offerPairing, phoneWith, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
+import { CODE_REFUSED, codeWorks, offerPairing, phoneWith, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
 import { findApp, findVersion, runningVersion, withApp, withoutApp, type App, type Author, type Backup, type ModelCall, type Owner, type PairedPhone, type Person, type State, type Turn, type Version } from "./state.ts";
 import { UNWATCHED, type Watcher } from "./step.ts";
 import { addUsage, metered, NO_USAGE, type Usage } from "./usage.ts";
@@ -194,6 +194,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
   const changing = oneAtATime();
   // In memory only: a code shown before Podman Desktop restarts never works after it.
   let pairing: PairingOffer | null = null;
+  // Phones forgotten since this started: each stops at once, though the state that drops it may wait behind other work.
+  const forgotten = new Set<string>();
 
   async function generate(ask: Ask, model: ModelProvider, watch: Watcher): Promise<Generated> {
     const meter = metered(model);
@@ -324,6 +326,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
   /** Has the app's model make a change. The conversation keeps what the person said, which for a command is the command and not what the model is asked. */
   async function changed(name: string, request: string, said: string, watch: Watcher, attached: readonly FileData[]): Promise<AppView> {
     const started = Date.now();
+    // Looked up first, so a request for no app keeps no files.
+    existingApp(await store.load(), name);
     const attachments = await keep(attached);
     // Kept before anything can fail, so a request that does can be sent again, with its files.
     const app = await changing(async () => {
@@ -698,6 +702,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     },
 
     async ask(name, question, watch = UNWATCHED, attached = []) {
+      existingApp(await store.load(), name);
       const attachments = await keep(attached);
       return recording(name, `/ask ${question}`, attachments, async () => {
         const started = Date.now();
@@ -847,6 +852,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     },
 
     pair(code, name) {
+      // Refused before the queue, so a phone guessing codes holds nothing up.
+      if (!codeWorks(pairing, code, Date.now())) return Promise.reject(new Error(CODE_REFUSED));
       return changing(async () => {
         // Checked and spent in one step, so two phones can't both use one code.
         const { state, token } = withPhone(await store.load(), pairing, code, name, Date.now());
@@ -858,14 +865,15 @@ export function createEngine({ store, deployer, observer, identity, models, buil
 
     async pairedPhone(token) {
       const phone = phoneWith(await store.load(), token);
-      return phone === undefined ? null : phoneView(phone);
+      return phone === undefined || forgotten.has(phone.id) ? null : phoneView(phone);
     },
 
     async phones() {
-      return (await store.load()).phones.map(phoneView);
+      return (await store.load()).phones.filter((phone) => !forgotten.has(phone.id)).map(phoneView);
     },
 
     forgetPhone(id) {
+      forgotten.add(id);
       return changing(async () => store.save(withoutPhone(await store.load(), id)));
     },
 

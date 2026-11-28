@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ConfigMap, KubeObject, Pod } from "../core/kube.ts";
 import { createEngine, RecordedFailure } from "./engine.ts";
+import { UNWATCHED } from "./step.ts";
 import { PortTaken, type AppData, type Builder, type Deployer, type FileStore, type IdentitySource, type Message, type ModelProvider, type Observer, type PhoneNetwork, type PhoneNetworkStatus, type StateStore, type Trial } from "./ports.ts";
 import { EMPTY_STATE, type State } from "./state.ts";
 
@@ -43,6 +44,37 @@ describe("changes made at once", () => {
     await Promise.all([deploying, forgetting]);
 
     assert.equal(await engine.pairedPhone(token), null);
+  });
+
+  it("stop a phone the moment it's forgotten, though the state that drops it waits for the deploy", async () => {
+    const { engine, holdDeploy } = setUp([reply("lunch")]);
+    const lunch = await engine.create("split lunch bills");
+    const token = await engine.pair((await engine.offerPairing()).code, "iPhone");
+    const [phone] = await engine.phones();
+    const release = holdDeploy();
+
+    const deploying = engine.deploy("lunch", lunch.head ?? "");
+    await settled();
+    const forgetting = engine.forgetPhone(phone?.id ?? "");
+
+    assert.equal(await engine.pairedPhone(token), null);
+    assert.deepEqual(await engine.phones(), []);
+    release();
+    await Promise.all([deploying, forgetting]);
+  });
+
+  it("refuse a pairing code that doesn't work without waiting for the deploy", async () => {
+    const { engine, holdDeploy } = setUp([reply("lunch")]);
+    const lunch = await engine.create("split lunch bills");
+    await engine.offerPairing();
+    const release = holdDeploy();
+
+    const deploying = engine.deploy("lunch", lunch.head ?? "");
+    await settled();
+
+    await assert.rejects(engine.pair("not-the-code", "iPhone"), /pairing code doesn't work/);
+    release();
+    await deploying;
   });
 
   it("keep an app starred while another deploys", async () => {
@@ -112,6 +144,16 @@ describe("the engine", () => {
 
     assert.partialDeepStrictEqual(app.conversation[0], { from: "person", text: "split lunch bills" });
     assert.partialDeepStrictEqual(app.conversation[1], { from: "mayfly", text: "Splits bills and shows who owes whom.", versions: [app.head] });
+  });
+
+  it("keeps no files for a change or a question to an app that doesn't exist", async () => {
+    const { engine, kept } = setUp([]);
+    const files = [{ name: "mockup.png", type: "image/png", data: new Uint8Array([1, 2, 3]) }];
+
+    await assert.rejects(engine.change("ghost", "make it blue", UNWATCHED, files), /No app is called `ghost`/);
+    await assert.rejects(engine.ask("ghost", "what is it?", UNWATCHED, files), /No app is called `ghost`/);
+
+    assert.equal(kept.size, 0);
   });
 
   it("keeps every attempt as a version, failed ones too, each starting from the one it repairs", async () => {

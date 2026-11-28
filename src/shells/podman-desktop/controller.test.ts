@@ -78,6 +78,15 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(opened, []);
   });
 
+  it("ignores a name or an id longer than any Mayfly gives", async () => {
+    const { handle, calls } = setUp({ apps: [lunch] });
+
+    await handle({ type: "start", app: "x".repeat(65) }, "phone");
+    await handle({ type: "attachment", app: "lunch", id: "x".repeat(65) }, "phone");
+
+    assert.deepEqual(calls, []);
+  });
+
   it("shows each step of the work as it happens", async () => {
     const { handle, posted } = setUp({ apps: [], steps: [writing, { kind: "wrote", routes: "x" }] });
 
