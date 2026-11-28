@@ -782,17 +782,34 @@ describe("an app's backups", () => {
     assert.equal(log.filter((entry) => entry.startsWith("remove mayfly-backup-")).length, 1);
   });
 
-  it("lists a backup once it's made, and deletes the oldest only once a version runs without it", async () => {
-    const { engine, volumes, deployFailures } = setUp([reply("notes"), reply("notes"), reply("notes"), reply("notes")], [keeps, keeps, keeps, keeps, keeps]);
+  it("takes back the backup made before a step that failed, so failed tries don't push real backups out", async () => {
+    const { engine, volumes, deployFailures, log } = setUp([reply("notes"), reply("notes"), reply("notes"), reply("notes"), reply("notes")], [keeps, keeps, keeps, keeps, keeps, keeps, keeps]);
     await engine.create("keep notes");
     for (const change of ["add tags", "add dates", "add colours"]) await engine.change("notes", change);
+    const before = (await engine.list())[0]!.backups;
+    log.length = 0;
+
+    for (let tries = 0; tries < 3; tries++) {
+      deployFailures.push("Stop the program using port 18100 and try again");
+      await assert.rejects(engine.undo("notes"), RecordedFailure);
+    }
+    deployFailures.push("Stop the program using port 18100 and try again");
+    await assert.rejects(engine.change("notes", "add search"), RecordedFailure);
+
+    assert.deepEqual((await engine.list())[0]!.backups, before);
+    for (const backup of before) assert.ok(volumes.has(`mayfly-backup-${backup.id}`), backup.id);
+    assert.equal([...volumes.keys()].filter((volume) => volume.startsWith("mayfly-backup-")).length, 3);
+  });
+
+  it("keeps the backup of the records a restore replaced, when the restore fails after", async () => {
+    const { engine, deployFailures } = setUp([reply("notes"), reply("notes")], [keeps, keeps, keeps]);
+    await engine.create("keep notes");
+    const { backups: [backup] } = await engine.change("notes", "add tags");
     deployFailures.push("Stop the program using port 18100 and try again");
 
-    await assert.rejects(engine.undo("notes"), RecordedFailure);
+    await assert.rejects(engine.restore("notes", backup!.id), RecordedFailure);
 
-    const { backups } = (await engine.list())[0]!;
-    assert.equal(backups.length, 4);
-    for (const backup of backups) assert.ok(volumes.has(`mayfly-backup-${backup.id}`), backup.id);
+    assert.deepEqual((await engine.list())[0]!.backups.at(-1)?.before, { restore: backup!.id });
   });
 
   it("copies its records before an undo too, and has none to copy before its first version that keeps any", async () => {
@@ -848,6 +865,20 @@ describe("an app's backups", () => {
 
     assert.deepEqual([volumes.get("mayfly-notes-data"), log.at(-1)], ["now", "deploy"]);
     assert.equal(log.filter((entry) => entry.endsWith("to mayfly-notes-data")).length, 1);
+    assert.ok(!(await engine.list())[0]!.backups.some((kept) => kept.id === backup!.id));
+  });
+
+  it("runs the app again when the records a restore would replace can't be backed up", async () => {
+    const { engine, log, volumes, copyFailures } = setUp([reply("notes"), reply("notes")], [keeps, keeps, keeps]);
+    await engine.create("keep notes");
+    const { backups: [backup] } = await engine.change("notes", "add tags");
+    volumes.set("mayfly-notes-data", "now");
+    copyFailures.push("mayfly-backup-");
+    log.length = 0;
+
+    await assert.rejects(engine.restore("notes", backup!.id), RecordedFailure);
+
+    assert.deepEqual([volumes.get("mayfly-notes-data"), log.at(-1)], ["now", "deploy"]);
   });
 
   it("puts the app's records back and runs it again when a backup's can't be copied in", async () => {
@@ -1250,7 +1281,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
       for (const volume of claimed(objects)) volumes.delete(volume);
     },
   };
-  /** Volumes whose next copy in fails after their records went, one each, as a copy cut short does. */
+  /** Volumes, or the start of their names, whose next copy in fails after their records went, one each, as a copy cut short does. */
   const copyFailures: string[] = [];
   const data: AppData = {
     copy: async (from, to) => {
@@ -1258,7 +1289,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
       const records = volumes.get(from);
       if (records === undefined) return false;
       volumes.delete(to);
-      const failing = copyFailures.indexOf(to);
+      const failing = copyFailures.findIndex((volume) => to.startsWith(volume));
       if (failing !== -1) throw new Error(`copy to ${copyFailures.splice(failing, 1)[0]} failed`);
       volumes.set(to, records);
       return true;

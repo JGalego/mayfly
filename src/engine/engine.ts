@@ -319,7 +319,16 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         conversation: [...app.conversation, ...conversation],
       };
       watch({ kind: "deploying" });
-      return appView(await savedWithLastBackups(await signInAndRun(withApp(state, next), next, image), name));
+      // A backup made before it, but not the one a restore replaced, which may be the only copy of those records.
+      const made = backup === undefined ? newBackup(app, kept) : undefined;
+      let ready: State;
+      try {
+        ready = await signInAndRun(withApp(state, next), next, image);
+      } catch (error) {
+        if (made !== undefined) await dropBackup(name, made.id);
+        throw error;
+      }
+      return appView(await savedWithLastBackups(ready, name));
     }));
   }
 
@@ -380,20 +389,25 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     if (running === undefined) return appView(ran);
     watch({ kind: "deploying" });
     let ready = nextState;
+    let backup: Backup | undefined;
     try {
-      if (app.keepsData === true) ran = await backedUp(nextState, ran, { version: running.id });
-      else await withoutStrayData(app, running);
+      if (app.keepsData === true) {
+        const backed = await backedUp(nextState, ran, { version: running.id });
+        backup = newBackup(ran, backed);
+        ran = backed;
+      } else await withoutStrayData(app, running);
       ready = await signInAndRun(withApp(nextState, ran), ran, running.image);
-      ran = await savedWithLastBackups(ready, name);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       // The version stays the one to run, so Start runs it, and Undo still goes back to the one before.
       const text = [running.summary, `It passed its trial but didn't start: ${reason}`].filter(Boolean).join("\n\n");
       const kept: App = { ...ran, conversation: [...ran.conversation.slice(0, -1), { ...reply, text, failed: true }] };
       await store.save(withApp(ready, kept));
+      if (backup !== undefined) await dropBackup(name, backup.id);
       throw new RecordedFailure(reason, name, { cause: error });
     }
-    return appView(ran);
+    // Outside the try: deleting an old backup can fail, and the version runs all the same.
+    return appView(await savedWithLastBackups(ready, name));
   }
 
   /** Changes the owner, and tells the sign-in service when it is running for some app. */
@@ -478,6 +492,17 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     return next;
   }
 
+  /**
+   * Unlists and deletes a backup made before a step that failed. The app's records are still the ones it copied, so it would
+   * only push a real restore point out of the last few.
+   */
+  async function dropBackup(name: string, id: string): Promise<void> {
+    const state = await store.load();
+    const app = existingApp(state, name);
+    await store.save(withApp(state, { ...app, backups: (app.backups ?? []).filter((kept) => kept.id !== id) }));
+    await data.remove(backupVolumeName(id));
+  }
+
   /** Saves the state with the app's last few backups, then deletes the older ones' copies, which nothing lists any more. */
   async function savedWithLastBackups(state: State, name: string): Promise<App> {
     const app = existingApp(state, name);
@@ -494,9 +519,15 @@ export function createEngine({ store, deployer, observer, identity, models, buil
    */
   async function putBack(state: State, app: App, backup: string, image: string): Promise<App> {
     await deployer.stop(objectsOf({ state, app, image }));
-    const saved = await backedUp(state, app, { restore: backup });
-    const replaced = saved === app ? undefined : saved.backups?.at(-1);
+    let saved = app;
     const runAgain = async (): Promise<void> => store.save(await signInAndRun(withApp(state, saved), saved, image));
+    try {
+      saved = await backedUp(state, app, { restore: backup });
+    } catch (error) {
+      await runAgain();
+      throw error;
+    }
+    const replaced = newBackup(app, saved);
     try {
       if (await data.copy(backupVolumeName(backup), dataVolumeName(app.name))) return saved;
     } catch (error) {
@@ -505,6 +536,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       await runAgain();
       throw error;
     }
+    // Gone, so it's no longer offered.
+    saved = { ...saved, backups: (saved.backups ?? []).filter((kept) => kept.id !== backup) };
     await runAgain();
     throw new Error(`Backup \`${backup}\` is gone`);
   }
@@ -1036,6 +1069,11 @@ interface Made {
 /** Where a change starts: the running code, or for an app that never ran, its latest attempt that had any. */
 function startingPoint(app: App): Version | undefined {
   return runningVersion(app) ?? app.versions.findLast((version) => version.routes !== "");
+}
+
+/** The backup a step added, as backedUp returns the same app when it made none. */
+function newBackup(before: App, after: App): Backup | undefined {
+  return after === before ? undefined : after.backups?.at(-1);
 }
 
 /** What an app keeps once a version runs: its records, from the first version that declares any, for good. */
