@@ -8,10 +8,13 @@ A sense of taste is non-negotiable in everything we do: code, docs, design, name
 
 Avoid AI slop, fluff and filler. Saying more with less is an art and a mark of taste.
 
+It's fine to say or write nothing when nothing needs to be said.
+
 ## Interface
 
 - Data shown in a dialog, a banner or the conversation is set apart as a chip: app names, version ids, emails, addresses, ports. Backticks in text, `nameChip` in the page.
 - Messages in the page are one-liners: a single short sentence with no commas and no full stop, such as `Turn Tailscale on`. No explanations the person didn't ask for.
+- Every button has an icon beside its label, Refresh and Expand included.
 
 ## Safety
 
