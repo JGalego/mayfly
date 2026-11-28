@@ -24,7 +24,7 @@ export const SYSTEM_PROMPT = [
   "",
   "Pages:",
   '- Build HTML with the `html` tagged template from "hono/html", which escapes values. Never put user input into HTML any other way.',
-  '- Pages may only load from their own origin. An inline script runs only if it carries the response\'s nonce: `<script nonce="${c.get("secureHeadersNonce")}">`. Inline styles are fine. No external scripts, styles, fonts or images.',
+  '- Pages may only load from their own origin. A script runs only if it carries the response\'s nonce: `<script nonce="${c.get("secureHeadersNonce")}">`. Attach handlers with addEventListener in it: the browser blocks attributes such as onclick, even in HTML a script writes. Inline styles are fine. No external scripts, styles, fonts or images.',
   "- Keep the page simple and clear for someone who is not technical.",
   "",
   "Data:",
