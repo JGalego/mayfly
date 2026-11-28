@@ -5,6 +5,7 @@ import { NONCE, secureHeaders } from "hono/secure-headers";
 import type { Env } from "./env.ts";
 import { requireIdentity } from "./identity.ts";
 import { log } from "./log.ts";
+import { ownCookiesOnly } from "./own-cookies.ts";
 import { logRequests } from "./request-log.ts";
 import { sameOriginOnly } from "./same-origin.ts";
 import { signOut, SIGN_OUT_PATH, type SignOutTargets } from "./sign-out.ts";
@@ -19,6 +20,7 @@ export function buildApp(routes: Hono<Env>, signOutTargets: SignOutTargets, stor
   app.get("/healthz", (c) => c.json({ status: "ok" }));
   app.use(logRequests());
   app.use(secureHeaders({ contentSecurityPolicy: CONTENT_SECURITY_POLICY }));
+  app.use(ownCookiesOnly());
   app.use(bodyLimit({ maxSize: ONE_MEGABYTE }));
   app.use(requireIdentity());
   app.use(sameOriginOnly());

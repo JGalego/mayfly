@@ -21,6 +21,10 @@ const routes = new Hono<Env>()
     throw new Error("database password is hunter2");
   })
   .get("/oauth2/sign_out", (c) => c.text("the app's own sign-out"))
+  .get("/cookies", (c) => {
+    for (const cookie of ["theme=dark; Path=/", "mayfly-other=forged; Path=/", "Mayfly-Other_csrf=forged", "dex_session=forged; Path=/dex", "dex_sessions_seen=1"]) c.header("Set-Cookie", cookie, { append: true });
+    return c.text("set");
+  })
   .post("/notes", (c) => {
     c.get("store").set("note:1", { text: "kept" });
     return c.json(c.get("store").get("note:1"));
@@ -126,6 +130,12 @@ describe("the runtime around a generated app", () => {
     const response = await app.request("http://127.0.0.1:18100/oauth2/sign_out", { headers: signedIn });
 
     assert.equal(response.status, 404);
+  });
+
+  it("keeps the app from setting a cookie that would land on another app's session or sign-in's", async () => {
+    const response = await app.request("/cookies", { headers: signedIn });
+
+    assert.deepEqual(response.headers.getSetCookie(), ["theme=dark; Path=/", "dex_sessions_seen=1"]);
   });
 
   it("refuses bodies over 1 MB", async () => {
