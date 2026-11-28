@@ -26,7 +26,10 @@
 
 Describe a small web app. Mayfly builds it and runs it locally in Podman behind sign-in. The model writes the app's routes; Mayfly supplies authentication, health checks, logs and container settings.
 
-![Mayfly writes a lunch-splitting app, tries it, repairs it and runs it, then shows its settings: setup checks, people, models, health and logs, and usage](assets/demo.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/demo-dark.gif">
+  <img alt="Mayfly writes a lunch-splitting app, tries it, repairs it and runs it, then shows its settings: setup checks, people, models, health and logs, and usage" src="assets/demo.gif">
+</picture>
 
 ## Use it
 
