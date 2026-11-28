@@ -120,8 +120,8 @@ export interface ModelProvider {
   readonly called?: string;
   /** Who provides it, such as "OpenAI" or "localhost:11434". */
   readonly provider: string;
-  /** The model's reply to a conversation, under a system prompt, and what it cost. */
-  complete(system: string, messages: readonly Message[], listener?: Listener): Promise<Completion>;
+  /** The model's reply to a conversation, under a system prompt, and what it cost. It stops when the signal says to. */
+  complete(system: string, messages: readonly Message[], listener?: Listener, signal?: AbortSignal): Promise<Completion>;
 }
 
 /**

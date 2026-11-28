@@ -30,15 +30,18 @@ export function openAiCompatibleModel({ baseUrl, apiKey, model }: ModelSettings)
     name: model,
     provider: URL.canParse(baseUrl) ? new URL(baseUrl).host : baseUrl,
     // Streamed, so people can watch the code being written, and the thinking where the provider shares it.
-    async complete(system, messages, listener = {}) {
+    async complete(system, messages, listener = {}, signal) {
       const { finish, ...completion } = await plainly({ baseUrl, apiKey, model }, async () => {
-        const stream = await client.chat.completions.create({
-          model,
-          max_completion_tokens: MAX_REPLY_TOKENS,
-          messages: [{ role: "system", content: system }, ...messages.map(forOpenAi)],
-          stream: true,
-          stream_options: { include_usage: true },
-        });
+        const stream = await client.chat.completions.create(
+          {
+            model,
+            max_completion_tokens: MAX_REPLY_TOKENS,
+            messages: [{ role: "system", content: system }, ...messages.map(forOpenAi)],
+            stream: true,
+            stream_options: { include_usage: true },
+          },
+          signal === undefined ? {} : { signal },
+        );
         return gather(stream, listener);
       });
       if (finish === "length") throw new Error(`The model's reply was cut off at ${MAX_REPLY_TOKENS} tokens`);

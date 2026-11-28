@@ -29,6 +29,7 @@ const ICONS = {
   phone: [["rect", { x: 7, y: 2, width: 10, height: 20, rx: 2 }], path("M11 18h2")],
   pencil: [path("M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"), path("M13.5 6.5l4 4")],
   play: [path("M8 5l11 7-11 7z")],
+  stop: [["rect", { x: 6, y: 6, width: 12, height: 12, rx: 2 }]],
   plus: [path("M12 5v14M5 12h14")],
   rocket: [path("M12 2c3 2.5 4 6 4 10v4H8v-4c0-4 1-7.5 4-10z"), circle(12, 10, 1.5), path("M8 13l-3 3v3l3-1M16 13l3 3v3l-3-1M10.5 19.5L12 22l1.5-2.5")],
   settings: [

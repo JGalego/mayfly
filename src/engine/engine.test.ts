@@ -12,6 +12,8 @@ const crashed: Trial = { ok: false, problem: "crashed" };
 const passed: Trial = { ok: true, keepsData: false };
 const keeps: Trial = { ok: true, keepsData: true };
 const misfits: Trial = { ok: false, problem: "Stored records don't fit this version", misfit: true };
+// A reply that never comes, until the work stops.
+const SILENT = "(silent)";
 
 describe("changes made at once", () => {
   it("keep a password reset made while an app deploys, in the state and in sign-in", async () => {
@@ -1306,6 +1308,41 @@ describe("phone access", () => {
   });
 });
 
+describe("stopping the model's work", () => {
+  it("ends the reply it's writing, and the conversation keeps the request as stopped", async () => {
+    const { engine } = setUp([reply("lunch"), SILENT]);
+    await engine.create("split lunch bills");
+
+    const changing = engine.change("lunch", "add totals");
+    await settled();
+    engine.stop();
+
+    await assert.rejects(changing, { message: "Stopped" });
+    const [lunch] = await engine.list();
+    assert.deepEqual(lunch?.conversation.slice(-2).map((turn) => turn.text), ["add totals", "Stopped"]);
+  });
+
+  it("starts no other attempt once stopped while one is tried", async () => {
+    const { engine, asked } = setUp([reply("lunch"), reply("lunch"), reply("lunch")], [passed, crashed]);
+    await engine.create("split lunch bills");
+
+    await assert.rejects(engine.change("lunch", "add totals", (step) => step.kind === "trying" && engine.stop()), { message: "Stopped" });
+
+    assert.equal(asked.length, 2);
+  });
+
+  it("stops a question being answered", async () => {
+    const { engine } = setUp([reply("lunch"), SILENT]);
+    await engine.create("split lunch bills");
+
+    const asking = engine.ask("lunch", "How does it split?");
+    await settled();
+    engine.stop();
+
+    await assert.rejects(asking, { message: "Stopped" });
+  });
+});
+
 describe("leftovers", () => {
   it("removes pods of apps it doesn't have, which can hold an app's port, and trials, and keeps its own", async () => {
     const { engine, pods, log } = setUp([reply("lunch")]);
@@ -1450,10 +1487,11 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
   const models = (id: string | null): ModelProvider => ({
     name: named(id),
     provider: "the test provider",
-    complete: async (_system, messages: readonly Message[]) => {
+    complete: async (_system, messages: readonly Message[], _listener, signal) => {
       asked.push(textOf(messages[0]?.content ?? ""));
       const next = replies.shift() ?? "";
       if (next instanceof Error) throw next;
+      if (next === SILENT) await new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason)));
       return { text: next, thinking: "", usage: COST };
     },
   });

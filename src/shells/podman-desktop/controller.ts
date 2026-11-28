@@ -1,4 +1,4 @@
-import { RecordedFailure, type AppView, type Engine, type ServiceHealth } from "../../engine/engine.ts";
+import { RecordedFailure, Stopped, type AppView, type Engine, type ServiceHealth } from "../../engine/engine.ts";
 import type { Step, Watcher } from "../../engine/step.ts";
 import { problemWithFiles, type FileData } from "../../engine/attachments.ts";
 import { onPhone } from "../../core/phone.ts";
@@ -150,6 +150,8 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
     }
     case "start-stopped":
       return startStopped(session);
+    case "stop":
+      return session.engine.stop();
     case "updated":
       return startRunningAgain(session);
     case "focus":
@@ -304,7 +306,9 @@ async function run(work: Omit<Progress, "since" | "steps"> & { kind: keyof typeo
   const app = await showState(session)
     .then(() => job((step) => showProgress(step, session)))
     .catch((error: unknown) => {
-      session.notify({ text: `Could not finish “${work.request}”: ${error instanceof Error ? error.message : String(error)}`, failed: true, seen: session.focused });
+      // The person who stopped it knows.
+      const stopped = error instanceof Stopped || (error instanceof RecordedFailure && error.cause instanceof Stopped);
+      if (!stopped) session.notify({ text: `Could not finish “${work.request}”: ${error instanceof Error ? error.message : String(error)}`, failed: true, seen: session.focused });
       throw error;
     })
     .finally(() => {
@@ -657,6 +661,7 @@ function readRequest(message: unknown): FromUi | undefined {
     case "start-stopped":
     case "updated":
     case "pair-phone":
+    case "stop":
       return { type };
     case "forget-phone":
       return typeof id === "string" ? { type, id } : undefined;

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { RecordedFailure, type AppView, type Engine, type PhoneView } from "../../engine/engine.ts";
+import { RecordedFailure, Stopped, type AppView, type Engine, type PhoneView } from "../../engine/engine.ts";
 import type { ModelCall } from "../../engine/state.ts";
 import type { Step, Watcher } from "../../engine/step.ts";
 import { createController } from "./controller.ts";
@@ -587,6 +587,17 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(failing.notes, [{ text: "Could not finish “split lunch bills”: The model's service is down.", failed: true, seen: true }]);
   });
 
+  it("stops the model's work when asked, and doesn't tell the person who stopped it", async () => {
+    const { handle, calls, notes, posted } = setUp({ apps: [lunch], changeFails: new RecordedFailure("Stopped", "lunch-split", { cause: new Stopped() }) });
+
+    await handle({ type: "stop" });
+    await handle({ type: "send", app: "lunch-split", request: "add totals" });
+
+    assert.deepEqual(calls, ["stop", "change lunch-split add totals"]);
+    assert.deepEqual(notes, []);
+    assert.deepEqual(posted.find((m) => m.type === "error"), { type: "error", text: "Stopped", recorded: true });
+  });
+
   it("refuses an empty request", async () => {
     const { handle, posted, calls } = setUp({ apps: [] });
 
@@ -1051,6 +1062,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       phoneHost = null;
     },
     phoneTrouble: () => trouble,
+    stop: () => void calls.push("stop"),
     clearLeftovers: async () => {},
     strayVolumes: async () => [],
     openDoor: async () => {},

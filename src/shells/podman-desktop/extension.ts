@@ -221,11 +221,11 @@ function configuredModel(setting: ModelSetting, keys: KeyStore): ModelProvider {
     called: nameOf(setting),
     provider: providerOf(setting),
     // Without a key when none is saved, as local providers often need none. One that does says so, and the person hears where to add it.
-    async complete(system, messages, listener) {
+    async complete(system, messages, listener, signal) {
       const baseUrl = endpointOf(setting);
       const apiKey = await keys.get(baseUrl);
       try {
-        return await openAiCompatibleModel({ baseUrl, ...(apiKey ? { apiKey } : {}), model: setting.model }).complete(system, messages, listener);
+        return await openAiCompatibleModel({ baseUrl, ...(apiKey ? { apiKey } : {}), model: setting.model }).complete(system, messages, listener, signal);
       } catch (error) {
         if (error instanceof KeyNeeded) throw new Error(`\`${nameOf(setting)}\` needs an API key in Settings → Models`);
         throw error;

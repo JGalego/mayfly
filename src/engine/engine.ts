@@ -49,6 +49,13 @@ export function phoneNotReady(status: Exclude<PhoneNetworkStatus, { readonly sta
   }
 }
 
+/** Work the person stopped. */
+export class Stopped extends Error {
+  constructor() {
+    super("Stopped");
+  }
+}
+
 /** Work that failed, and that the app's conversation already says failed and why. */
 export class RecordedFailure extends Error {
   /** The app whose conversation says it, which a new app's failed work leaves behind. */
@@ -172,6 +179,11 @@ export interface Engine {
   /** How each app that should be running, and the sign-in service, is doing. */
   health(): Promise<ServiceHealth[]>;
   /**
+   * Stops the model's work under way: the reply it's writing ends and no other attempt starts, so the work fails as Stopped.
+   * A version that passed deploys all the same.
+   */
+  stop(): void;
+  /**
    * Removes what work cut short left that holds no records anyone needs: trials, and pods of apps Mayfly doesn't have, which can
    * hold an app's port. For when Podman Desktop opens, before any work.
    */
@@ -213,6 +225,21 @@ export function createEngine({ store, deployer, observer, identity, models, buil
   let pairing: PairingOffer | null = null;
   // Phones forgotten since this started: each stops at once, though the state that drops it may wait behind other work.
   const forgotten = new Set<string>();
+  // The model's work under way, which stop ends.
+  const stoppable = new Set<AbortController>();
+
+  /** Does work the model does, which stop ends, failing it as Stopped. */
+  async function stoppably<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const stopping = new AbortController();
+    stoppable.add(stopping);
+    try {
+      return await work(stopping.signal);
+    } catch (error) {
+      throw stopping.signal.aborted ? new Stopped() : error;
+    } finally {
+      stoppable.delete(stopping);
+    }
+  }
 
   async function generate(ask: Ask, model: ModelProvider, watch: Watcher): Promise<Generated> {
     const meter = metered(model);
@@ -223,7 +250,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         return { at, took, app, provider: model.provider, model: model.name, spent, ...(attempt === undefined ? {} : { passed: attempt.problem === null }) };
       });
     try {
-      const generation = await generateApp(ask, { model: meter.model, builder, watch });
+      const generation = await stoppably((signal) => generateApp(ask, { model: meter.model, builder, watch, signal }));
       return { ...generation, calls: callsFor(generation.name, generation.attempts) };
     } catch (error) {
       // Cut short by the model's service or by Podman, the calls still cost what the model wrote.
@@ -792,7 +819,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         const app = existingApp(await store.load(), name);
         const model = models(app.model);
         const meter = metered(model);
-        const { text } = await meter.model.complete(ASK_PROMPT, [{ role: "user", content: withFiles(questionFor({ name, routes: startingPoint(app)?.routes ?? "" }, question), attached) }], listenFor(watch));
+        const asked = [{ role: "user" as const, content: withFiles(questionFor({ name, routes: startingPoint(app)?.routes ?? "" }, question), attached) }];
+        const { text } = await stoppably((signal) => meter.model.complete(ASK_PROMPT, asked, listenFor(watch), signal));
         const calls = meter.spending().map(({ at, took, spent }): ModelCall => ({ at, took, app: name, provider: model.provider, model: model.name, spent, question: true }));
         // Loaded again, as anything else that changed while the model answered stays.
         return changing(async () => {
@@ -1061,6 +1089,10 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         await applyAccess(state, [name], false);
         return appView(existingApp(state, name));
       });
+    },
+
+    stop() {
+      for (const stopping of stoppable) stopping.abort();
     },
 
     async health() {

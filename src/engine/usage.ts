@@ -26,9 +26,9 @@ export function metered(model: ModelProvider): { readonly model: ModelProvider; 
   return {
     model: {
       ...model,
-      async complete(system, messages, listener) {
+      async complete(system, messages, listener, signal) {
         const started = Date.now();
-        const completion = await model.complete(system, messages, listener);
+        const completion = await model.complete(system, messages, listener, signal);
         spending.push({ at: Date.now(), took: Date.now() - started, spent: completion.usage });
         return completion;
       },

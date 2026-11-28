@@ -39,7 +39,7 @@ export interface Generation {
 /** Has the model write the app, then builds and trials it, feeding each failure back until one passes or the attempts run out. */
 export async function generateApp(
   ask: Ask,
-  { model, builder, watch = UNWATCHED }: { model: ModelProvider; builder: Builder; watch?: Watcher },
+  { model, builder, watch = UNWATCHED, signal }: { model: ModelProvider; builder: Builder; watch?: Watcher; signal?: AbortSignal },
 ): Promise<Generation> {
   const request = "change" in ask ? changeFor(ask.app, ask.change) : requestFor(ask.description);
   const messages: Message[] = [{ role: "user", content: withFiles(request, ask.files ?? []) }];
@@ -53,8 +53,10 @@ export async function generateApp(
   const tryOut = (appName: string, routes: string): Promise<Outcome> => tryCode(appName, routes, data, builder, watch);
   const attempts: Attempt[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    // Stopped between attempts too: no other starts.
+    signal?.throwIfAborted();
     watch({ kind: "writing", attempt });
-    const { text: reply, thinking, usage } = await model.complete(SYSTEM_PROMPT, messages, listenFor(watch));
+    const { text: reply, thinking, usage } = await model.complete(SYSTEM_PROMPT, messages, listenFor(watch), signal);
     const tried = await tryReply(reply, { current, named: !("change" in ask), nameFor, tryOut });
     attempts.push({ ...tried, ...(thinking === "" ? {} : { thinking }), spent: usage, at: Date.now() });
     if (tried.problem === null) break;
