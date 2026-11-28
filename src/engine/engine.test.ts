@@ -695,6 +695,27 @@ describe("an app that keeps data", () => {
     assert.equal(volumes.get("mayfly-notes-data"), "{}");
   });
 
+  it("tries the version on its records before Start runs it, as they may have changed since its trial", async () => {
+    const { engine, deployed, triedOn } = setUp([reply("notes")], [keeps, misfits]);
+    await engine.create("keep notes");
+
+    await assert.rejects(engine.start("notes"), RecordedFailure);
+
+    assert.equal(triedOn.at(-1), "mayfly-notes-data");
+    assert.equal(deployed.length, 1);
+  });
+
+  it("runs a running app again without trying it, as the records are its own, and tries a stopped one first", async () => {
+    const { engine, triedOn } = setUp([reply("notes"), reply("gone")], [keeps, keeps, keeps]);
+    await engine.create("keep notes");
+    await engine.create("keep notes elsewhere");
+
+    await engine.runAgain("notes");
+    await engine.runAgain("gone");
+
+    assert.deepEqual(triedOn, [null, null, "mayfly-gone-data"]);
+  });
+
   it("copies nothing when an app that keeps none is renamed", async () => {
     const { engine, log } = setUp([reply("lunch")]);
     await engine.create("split lunch bills");

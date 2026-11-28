@@ -247,6 +247,11 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     }
   }
 
+  async function stillRuns(name: string): Promise<boolean> {
+    const [pod] = await observer.health([mayflyName(name)]);
+    return pod !== undefined && runs(pod);
+  }
+
   /** Runs the running version again. What the person said to start it joins the conversation, and Mayfly's own runs leave it as it was. */
   async function startedAgain(name: string, watch: Watcher, said: string | undefined): Promise<AppView> {
     const started = Date.now();
@@ -257,6 +262,12 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     // Built again, as when deploying, in case its image is gone; it passed its trial when it was made.
     watch({ kind: "building" });
     const image = await builder.build(name, running.routes);
+    // Records written after its trial, by the version before, were never checked. An app Podman still runs wrote its own.
+    if (app.keepsData === true && running.keepsData === true && !(said === undefined && (await stillRuns(name)))) {
+      watch({ kind: "trying" });
+      const trial = await builder.trial(image, dataVolumeName(name));
+      if (!trial.ok) throw new Error(trial.problem);
+    }
     watch({ kind: "deploying" });
     const ready = await signInAndRun(state, app, image);
     if (said === undefined) {
@@ -1030,7 +1041,7 @@ function withAttachments(attachments: readonly Attachment[]): { readonly attachm
 }
 
 /** Whether every container of a pod runs. A pod with none does not. */
-function runs({ containers }: ServiceHealth): boolean {
+function runs({ containers }: Pick<ServiceHealth, "containers">): boolean {
   return containers.length > 0 && containers.every((container) => container.state === "running");
 }
 
