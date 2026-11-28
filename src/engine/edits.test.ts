@@ -27,4 +27,24 @@ describe("applyEdits", () => {
     assert.match(missing.ok ? "" : missing.problem, /edit 1 are not in routes\.ts/);
     assert.match(twice.ok ? "" : twice.problem, /appear 2 times/);
   });
+
+  it("refuses an empty SEARCH, which would add at the top", () => {
+    const applied = applyEdits(routes, [{ search: "\n", replace: "const extra = 1;\n" }]);
+
+    assert.match(applied.ok ? "" : applied.problem, /edit 1 are empty/);
+  });
+
+  it("refuses an edit sent twice, which would apply twice", () => {
+    const adding = { search: "const total = 0;\n", replace: "const total = 0;\nconst tax = 0;\n" };
+
+    const applied = applyEdits(routes, [adding, adding]);
+
+    assert.match(applied.ok ? "" : applied.problem, /Edit 2 repeats edit 1/);
+  });
+
+  it("counts overlapping matches as the places they are", () => {
+    const applied = applyEdits("aaa\n", [{ search: "aa", replace: "b" }]);
+
+    assert.match(applied.ok ? "" : applied.problem, /appear 2 times/);
+  });
 });

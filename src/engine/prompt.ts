@@ -92,8 +92,7 @@ export function changeFor(app: { readonly name: string; readonly routes: string 
   return [
     `This is routes.ts of the app ${app.name} now:`,
     "",
-    "```ts",
-    `${app.routes}\`\`\``,
+    fenced(app.routes, "ts"),
     "",
     `Change the app for this request:\n\n${change}`,
     "",
@@ -108,7 +107,7 @@ export function changeFor(app: { readonly name: string; readonly routes: string 
  */
 export function repairFor(problem: string, edited?: { readonly routes: string; readonly applied: boolean }): string {
   const said = edited?.applied === true ? "With your edits, routes.ts is now:" : "None of your edits were applied, so routes.ts is still:";
-  const now = edited === undefined ? "" : `\n\n${said}\n\n\`\`\`ts\n${edited.routes}\`\`\``;
+  const now = edited === undefined ? "" : `\n\n${said}\n\n${fenced(edited.routes, "ts")}`;
   return `That did not work:\n\n${problem}${now}\n\nFix it and reply in the same format.`;
 }
 
@@ -125,9 +124,13 @@ export function withFiles(request: string, files: readonly FileData[]): string |
   return [{ type: "text", text }, ...images.map((file): Part => ({ type: "image", mediaType: file.type, data: Buffer.from(file.data).toString("base64") }))];
 }
 
-// Fenced with more backticks than any run inside, so the file cannot end its own fence.
 function attached(name: string, contents: string): string {
+  return `The person attached ${name}:\n\n${fenced(contents)}`;
+}
+
+// With more backticks than any run inside, so the contents cannot end their own fence, which goes on a line of its own.
+function fenced(contents: string, language = ""): string {
   const longest = Math.max(2, ...[...contents.matchAll(/`+/g)].map((run) => run[0].length));
   const fence = "`".repeat(longest + 1);
-  return `The person attached ${name}:\n\n${fence}\n${contents}\n${fence}`;
+  return `${fence}${language}\n${contents.replace(/\n$/, "")}\n${fence}`;
 }

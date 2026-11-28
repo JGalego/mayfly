@@ -55,7 +55,7 @@ export async function generateApp(
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     watch({ kind: "writing", attempt });
     const { text: reply, thinking, usage } = await model.complete(SYSTEM_PROMPT, messages, listenFor(watch));
-    const tried = await tryReply(reply, current, nameFor, tryOut);
+    const tried = await tryReply(reply, { current, named: !("change" in ask), nameFor, tryOut });
     attempts.push({ ...tried, ...(thinking === "" ? {} : { thinking }), spent: usage, at: Date.now() });
     if (tried.problem === null) break;
     current = tried.routes || current;
@@ -76,8 +76,17 @@ export function listenFor(watch: Watcher): Listener {
   };
 }
 
-async function tryReply(reply: string, current: string, nameFor: (proposed: string) => string, tryOut: (name: string, routes: string) => Promise<Outcome>): Promise<Tried> {
-  const parsed = parseReply(reply);
+interface Trying {
+  /** The code edits apply to. */
+  readonly current: string;
+  /** Whether the reply has to name the app: a change keeps its app's name. */
+  readonly named: boolean;
+  readonly nameFor: (proposed: string) => string;
+  readonly tryOut: (name: string, routes: string) => Promise<Outcome>;
+}
+
+async function tryReply(reply: string, { current, named, nameFor, tryOut }: Trying): Promise<Tried> {
+  const parsed = parseReply(reply, { named });
   if (!parsed.ok) return unusable(parsed.problem);
   const code = resolve(parsed.code, current);
   if (!code.ok) return unusable(code.problem);

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { withFiles } from "./prompt.ts";
+import { changeFor, withFiles } from "./prompt.ts";
 
 const text = (name: string, contents: string) => ({ name, type: "", data: new TextEncoder().encode(contents) });
 const image = (name: string) => ({ name, type: "image/png", data: new Uint8Array([1, 2, 3]) });
@@ -20,5 +20,12 @@ describe("withFiles", () => {
       { type: "text", text: "Make it look like this\n\nThe person attached notes.txt:\n\n```\nblue\n```\n\nThe person attached an image: mockup.png." },
       { type: "image", mediaType: "image/png", data: "AQID" },
     ]);
+  });
+});
+
+describe("changeFor", () => {
+  it("fences the app's code on lines of their own, though it lacks a last newline, and more widely than any fence inside it", () => {
+    assert.match(changeFor({ name: "notes", routes: "export default 1;" }, "add a title"), /\n```ts\nexport default 1;\n```\n/);
+    assert.match(changeFor({ name: "notes", routes: "const md = `\n```\n`;\n" }, "add a title"), /\n````ts\nconst md = `\n```\n`;\n````\n/);
   });
 });
