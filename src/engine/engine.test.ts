@@ -10,6 +10,7 @@ const COST = { input: 100, output: 20, thinking: 0 };
 const crashed: Trial = { ok: false, problem: "crashed" };
 const passed: Trial = { ok: true, keepsData: false };
 const keeps: Trial = { ok: true, keepsData: true };
+const misfits: Trial = { ok: false, problem: "Stored records don't fit this version", misfit: true };
 
 describe("changes made at once", () => {
   it("keep a password reset made while an app deploys, in the state and in sign-in", async () => {
@@ -647,14 +648,50 @@ describe("an app that keeps data", () => {
     assert.deepEqual(triedOn, [null, null]);
   });
 
-  it("copies its records to a new name while it's stopped, before the old name's volume goes", async () => {
-    const { engine, log } = setUp([reply("notes")], [keeps]);
+  it("copies its records to a new name while it's stopped, and deletes the old name's once the new one runs", async () => {
+    const { engine, log, volumes } = setUp([reply("notes")], [keeps]);
     await engine.create("keep notes");
+    volumes.set("mayfly-notes-data", "notes");
     log.length = 0;
 
     await engine.rename("notes", "journal");
 
-    assert.deepEqual(log.slice(0, 3), ["stop app", "copy mayfly-notes-data to mayfly-journal-data", "remove"]);
+    assert.deepEqual(log.filter((entry) => entry !== "sync"), ["stop app", "copy mayfly-notes-data to mayfly-journal-data", "deploy", "remove"]);
+    assert.deepEqual([volumes.has("mayfly-notes-data"), volumes.get("mayfly-journal-data")], [false, "notes"]);
+  });
+
+  it("keeps its records under the old name when the new one doesn't start, and leaves none under the new", async () => {
+    const { engine, volumes, deployFailures } = setUp([reply("notes")], [keeps]);
+    await engine.create("keep notes");
+    volumes.set("mayfly-notes-data", "notes");
+    deployFailures.push("Stop the program using port 18100 and try again");
+
+    await assert.rejects(engine.rename("notes", "journal"), RecordedFailure);
+
+    assert.equal((await engine.list())[0]?.name, "notes");
+    assert.deepEqual([volumes.get("mayfly-notes-data"), volumes.has("mayfly-journal-data")], ["notes", false]);
+  });
+
+  it("runs again under its old name when its records can't be copied to the new one", async () => {
+    const { engine, log, volumes, copyFailures } = setUp([reply("notes")], [keeps]);
+    await engine.create("keep notes");
+    volumes.set("mayfly-notes-data", "notes");
+    copyFailures.push("mayfly-journal-data");
+    log.length = 0;
+
+    await assert.rejects(engine.rename("notes", "journal"), RecordedFailure);
+
+    assert.equal((await engine.list())[0]?.name, "notes");
+    assert.deepEqual([volumes.get("mayfly-notes-data"), volumes.has("mayfly-journal-data"), log.at(-1)], ["notes", false, "deploy"]);
+  });
+
+  it("starts with no records when the first version that keeps any runs, whatever a volume of its name held", async () => {
+    const { engine, volumes } = setUp([reply("notes")], [keeps]);
+    volumes.set("mayfly-notes-data", "left by an app of that name");
+
+    await engine.create("keep notes");
+
+    assert.equal(volumes.get("mayfly-notes-data"), "{}");
   });
 
   it("copies nothing when an app that keeps none is renamed", async () => {
@@ -681,6 +718,19 @@ describe("an app's backups", () => {
     assert.equal(log.filter((entry) => entry.startsWith("remove mayfly-backup-")).length, 1);
   });
 
+  it("lists a backup once it's made, and deletes the oldest only once a version runs without it", async () => {
+    const { engine, volumes, deployFailures } = setUp([reply("notes"), reply("notes"), reply("notes"), reply("notes")], [keeps, keeps, keeps, keeps, keeps]);
+    await engine.create("keep notes");
+    for (const change of ["add tags", "add dates", "add colours"]) await engine.change("notes", change);
+    deployFailures.push("Stop the program using port 18100 and try again");
+
+    await assert.rejects(engine.undo("notes"), RecordedFailure);
+
+    const { backups } = (await engine.list())[0]!;
+    assert.equal(backups.length, 4);
+    for (const backup of backups) assert.ok(volumes.has(`mayfly-backup-${backup.id}`), backup.id);
+  });
+
   it("copies its records before an undo too, and has none to copy before its first version that keeps any", async () => {
     const { engine } = setUp([reply("notes"), reply("notes")], [keeps, keeps, keeps]);
     const first = await engine.create("keep notes");
@@ -703,7 +753,7 @@ describe("an app's backups", () => {
 
     const replaced = restored.backups.at(-1)!;
     assert.equal(triedOn.at(-1), `mayfly-backup-${backup!.id}`);
-    assert.deepEqual(log.slice(0, 4), ["stop app", `copy mayfly-notes-data to mayfly-backup-${replaced.id}`, "remove mayfly-notes-data", `copy mayfly-backup-${backup!.id} to mayfly-notes-data`]);
+    assert.deepEqual(log.slice(0, 3), ["stop app", `copy mayfly-notes-data to mayfly-backup-${replaced.id}`, `copy mayfly-backup-${backup!.id} to mayfly-notes-data`]);
     assert.equal(log.at(-1), "deploy");
     assert.deepEqual([volumes.get("mayfly-notes-data"), volumes.get(`mayfly-backup-${replaced.id}`)], ["old", "new"]);
     assert.deepEqual(replaced.before, { restore: backup!.id });
@@ -714,25 +764,64 @@ describe("an app's backups", () => {
     const { engine, log } = setUp([reply("notes"), reply("notes")], [keeps, keeps, crashed]);
     await engine.create("keep notes");
     const { backups: [backup] } = await engine.change("notes", "add tags");
+    log.length = 0;
 
     await assert.rejects(engine.restore("notes", backup!.id), RecordedFailure);
 
-    assert.ok(!log.includes("remove mayfly-notes-data"));
+    assert.ok(!log.some((entry) => entry.endsWith("to mayfly-notes-data")));
     assert.equal((await engine.list())[0]?.conversation.at(-1)?.text, "crashed");
   });
 
+  it("refuses a backup whose records are gone, and runs the app on its own again", async () => {
+    const { engine, log, volumes } = setUp([reply("notes"), reply("notes")], [keeps, keeps, keeps]);
+    await engine.create("keep notes");
+    const { backups: [backup] } = await engine.change("notes", "add tags");
+    volumes.set("mayfly-notes-data", "now");
+    volumes.delete(`mayfly-backup-${backup!.id}`);
+    log.length = 0;
+
+    await assert.rejects(engine.restore("notes", backup!.id), /Backup `[0-9a-f]{8}` is gone/);
+
+    assert.deepEqual([volumes.get("mayfly-notes-data"), log.at(-1)], ["now", "deploy"]);
+    assert.equal(log.filter((entry) => entry.endsWith("to mayfly-notes-data")).length, 1);
+  });
+
+  it("puts the app's records back and runs it again when a backup's can't be copied in", async () => {
+    const { engine, log, volumes, copyFailures } = setUp([reply("notes"), reply("notes")], [keeps, keeps, keeps]);
+    await engine.create("keep notes");
+    const { backups: [backup] } = await engine.change("notes", "add tags");
+    volumes.set("mayfly-notes-data", "now");
+    copyFailures.push("mayfly-notes-data");
+    log.length = 0;
+
+    await assert.rejects(engine.restore("notes", backup!.id), RecordedFailure);
+
+    assert.deepEqual([volumes.get("mayfly-notes-data"), log.at(-1)], ["now", "deploy"]);
+  });
+
   it("offers the backup from before the version an undo goes back from, when the records don't fit the version before", async () => {
-    const { engine } = setUp([reply("notes"), reply("notes")], [keeps, keeps, crashed]);
+    const { engine } = setUp([reply("notes"), reply("notes")], [keeps, keeps, misfits]);
     await engine.create("keep notes");
     const { backups: [backup] } = await engine.change("notes", "add tags");
 
     await assert.rejects(engine.undo("notes"), RecordedFailure);
 
-    assert.partialDeepStrictEqual((await engine.list())[0]?.conversation.at(-1), { text: "crashed", failed: true, withBackup: backup!.id });
+    assert.partialDeepStrictEqual((await engine.list())[0]?.conversation.at(-1), { text: misfits.ok ? "" : misfits.problem, failed: true, withBackup: backup!.id });
+  });
+
+  it("offers nothing when the version before fails its trial for another reason", async () => {
+    const { engine } = setUp([reply("notes"), reply("notes")], [keeps, keeps, crashed]);
+    await engine.create("keep notes");
+    await engine.change("notes", "add tags");
+
+    await assert.rejects(engine.undo("notes"), RecordedFailure);
+
+    const failed = (await engine.list())[0]?.conversation.at(-1);
+    assert.equal(failed?.from === "mayfly" && failed.withBackup, undefined);
   });
 
   it("offers nothing when a deploy doesn't fit, which goes back from nothing", async () => {
-    const { engine } = setUp([reply("notes"), reply("notes")], [keeps, keeps, crashed]);
+    const { engine } = setUp([reply("notes"), reply("notes")], [keeps, keeps, misfits]);
     const first = await engine.create("keep notes");
     await engine.change("notes", "add tags");
 
@@ -755,7 +844,7 @@ describe("an app's backups", () => {
     const replaced = undone.backups.at(-1)!;
     assert.equal(undone.head, first.head);
     assert.equal(triedOn.at(-1), `mayfly-backup-${backup!.id}`);
-    assert.deepEqual(log.slice(0, 4), ["stop app", `copy mayfly-notes-data to mayfly-backup-${replaced.id}`, "remove mayfly-notes-data", `copy mayfly-backup-${backup!.id} to mayfly-notes-data`]);
+    assert.deepEqual(log.slice(0, 3), ["stop app", `copy mayfly-notes-data to mayfly-backup-${replaced.id}`, `copy mayfly-backup-${backup!.id} to mayfly-notes-data`]);
     assert.deepEqual([volumes.get("mayfly-notes-data"), volumes.get(`mayfly-backup-${replaced.id}`)], ["then", "now"]);
     assert.deepEqual(undone.conversation.slice(-2).map((turn) => turn.text), [`Undo with backup \`${backup!.id}\``, `Deployed version \`${first.head}\` with backup \`${backup!.id}\`: “keep notes”`]);
   });
@@ -1078,6 +1167,9 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
     holds.push(new Promise((resolve) => (release = resolve)));
     return release;
   };
+  /** The records on each volume, as the app's export would give them. A claim makes its volume, with none. */
+  const volumes = new Map<string, string>();
+  const claimed = (objects: readonly KubeObject[]): string[] => objects.filter((o) => o.kind === "PersistentVolumeClaim").map((o) => o.metadata.name);
   const deployer: Deployer = {
     deploy: async (objects) => {
       await holds.shift();
@@ -1085,17 +1177,27 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
       if (failure !== undefined) throw new Error(failure);
       log.push("deploy");
       deployed.push(objects);
+      for (const volume of claimed(objects)) if (!volumes.has(volume)) volumes.set(volume, "{}");
     },
     stop: async () => void log.push("stop app"),
-    remove: async (objects) => void (log.push("remove"), removed.push(objects)),
+    remove: async (objects) => {
+      log.push("remove");
+      removed.push(objects);
+      for (const volume of claimed(objects)) volumes.delete(volume);
+    },
   };
-  /** The records on each volume that has any, as the app's export would give them. */
-  const volumes = new Map<string, string>();
+  /** Volumes whose next copy in fails after their records went, one each, as a copy cut short does. */
+  const copyFailures: string[] = [];
   const data: AppData = {
     copy: async (from, to) => {
       log.push(`copy ${from} to ${to}`);
       const records = volumes.get(from);
-      if (records !== undefined) volumes.set(to, records);
+      if (records === undefined) return false;
+      volumes.delete(to);
+      const failing = copyFailures.indexOf(to);
+      if (failing !== -1) throw new Error(`copy to ${copyFailures.splice(failing, 1)[0]} failed`);
+      volumes.set(to, records);
+      return true;
     },
     remove: async (volume) => void (log.push(`remove ${volume}`), volumes.delete(volume)),
     export: async (volume) => volumes.get(volume) ?? "{}",
@@ -1157,7 +1259,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
     stop: async (port) => void served.delete(port),
   };
   const engine = createEngine({ store, deployer, observer, identity, models, builder, data, files, phoneNetwork });
-  return { engine, deployed, removed, synced, forgotten, served, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes };
+  return { engine, deployed, removed, synced, forgotten, served, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes, copyFailures };
 }
 
 /** The cookie secret an app's proxy got, from the Secret among its objects. */

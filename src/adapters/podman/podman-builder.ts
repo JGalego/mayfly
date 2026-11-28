@@ -56,30 +56,34 @@ async function trial(image: string, records: string | null): Promise<Trial> {
   const container = `mayfly-trial-${randomUUID().slice(0, 8)}`;
   const copy = `${container}-data`;
   try {
-    if (records !== null) await copyData(image, records, copy);
+    const copied = records !== null && (await copyData(image, records, copy));
     await podman(["run", "--detach", "--name", container, ...SANDBOX, "--volume", `${copy}:${DATA_DIR}:U`, "--env", `PORT=${APP_PORT}`, image]);
-    return await visit(container);
+    // What it logs on people's records may show them, and a failure's problem goes to the model.
+    return await visit(container, copied ? withoutLogs : withLogs);
   } finally {
     await run(["rm", "--force", "--time", "0", container]);
     await run(["volume", "rm", "--force", copy]);
   }
 }
 
-async function visit(container: string): Promise<Trial> {
+type Failure = (container: string, reason: string) => Promise<Trial>;
+
+async function visit(container: string, failure: Failure): Promise<Trial> {
   if (!(await becomesHealthy(container))) return failure(container, "It did not start: its health check never passed.");
   const data = await checkData(container);
-  if (data.problem !== null) return { ok: false, problem: data.problem };
+  if (data.problem !== null) return { ok: false, problem: data.problem, ...(data.misfit ? { misfit: true } : {}) };
   const problem = homePageProblem(await requestHome(container));
   return problem === null ? { ok: true, keepsData: data.keepsData } : failure(container, problem);
 }
 
 /** Whether the code declares kinds of record, and whether every stored one fits them, as the runtime checks in the container. */
-async function checkData(container: string): Promise<{ readonly keepsData: boolean; readonly problem: string | null }> {
+async function checkData(container: string): Promise<{ readonly keepsData: boolean; readonly problem: string | null; readonly misfit: boolean }> {
   const { code, stdout, stderr } = await run(["exec", container, ...DATA_CHECK]);
-  if (code !== 0) return { keepsData: false, problem: `Its stored records couldn't be checked:\n\n${stderr.trim()}` };
+  if (code !== 0) return { keepsData: false, problem: `Its stored records couldn't be checked:\n\n${stderr.trim()}`, misfit: false };
   // The app's code may print as it loads, ahead of the report.
   const report = JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as DataReport;
-  return { keepsData: report.kinds.length > 0, problem: dataProblem(report) };
+  const problem = dataProblem(report);
+  return { keepsData: report.kinds.length > 0, problem, misfit: problem !== null };
 }
 
 async function becomesHealthy(container: string): Promise<boolean> {
@@ -104,7 +108,11 @@ async function requestHome(container: string): Promise<HomePage> {
   return code === 0 ? (JSON.parse(stdout) as HomePage) : { status: 0, type: "", body: "" };
 }
 
-async function failure(container: string, reason: string): Promise<Trial> {
+async function withLogs(container: string, reason: string): Promise<Trial> {
   const { stdout, stderr } = await run(["logs", "--tail", "40", container]);
   return { ok: false, problem: `${reason}\n\nIts logs:\n${`${stdout}${stderr}`.trim() || "(none)"}` };
+}
+
+async function withoutLogs(_container: string, reason: string): Promise<Trial> {
+  return { ok: false, problem: `${reason}\n\nIts logs are left out, as it ran on people's records.` };
 }

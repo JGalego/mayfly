@@ -62,23 +62,37 @@ describe("the Podman builder", () => {
     const strict = await buildAndTry("tallied", readFileSync("test/fixtures/tally-strict/routes.ts", "utf8"), volume);
     const again = await builder.trial(tally, volume);
 
-    assert.equal(strict.ok ? "" : strict.problem, "Stored records don't fit this version:\n\n- 2 `visit:` records have no `first` but this version needs it as `string`");
+    assert.deepEqual(strict, { ok: false, problem: "Stored records don't fit this version:\n\n- 2 `visit:` records have no `first` but this version needs it as `string`", misfit: true });
     assert.deepEqual(again, { ok: true, keepsData: true });
     assert.deepEqual(stored(tally, volume), { "visit:a": { count: 1 }, "visit:b": { count: 5 } });
   });
 
-  it("copies, exports and deletes the records on a volume, and copies nothing from one that doesn't exist", async () => {
+  it("leaves out the logs of a version that fails on people's records, which they may show", async () => {
+    const volume = "mayfly-logged-data";
+    removed.push(volume);
+    const tally = await builder.build("logged", readFileSync("test/fixtures/tally-app/routes.ts", "utf8"));
+    built.push(tally);
+    keep(tally, volume, { "visit:a": { count: 1 } });
+
+    const trial = await buildAndTry("logging", 'console.log("visit:a counts 1");\nthrow new Error("no config file");\n', volume);
+
+    assert.deepEqual(trial, { ok: false, problem: "It did not start: its health check never passed.\n\nIts logs are left out, as it ran on people's records." });
+  });
+
+  it("copies the records on a volume in place of another's, exports and deletes them, and copies nothing from one that doesn't exist", async () => {
     const data = podmanData(RUNTIME_IMAGE);
     removed.push("mayfly-copied-data", "mayfly-copy-data", "mayfly-none-data");
     const tally = await builder.build("copied", readFileSync("test/fixtures/tally-app/routes.ts", "utf8"));
     built.push(tally);
     keep(tally, "mayfly-copied-data", { "visit:a": { count: 3 } });
+    keep(tally, "mayfly-copy-data", { "visit:z": { count: 9 } });
 
-    await data.copy("mayfly-copied-data", "mayfly-copy-data");
-    await data.copy("mayfly-never-data", "mayfly-none-data");
+    const copied = await data.copy("mayfly-copied-data", "mayfly-copy-data");
+    const none = await data.copy("mayfly-never-data", "mayfly-none-data");
     const exported = await data.export("mayfly-copy-data");
     await data.remove("mayfly-copied-data");
 
+    assert.deepEqual([copied, none], [true, false]);
     assert.deepEqual(stored(tally, "mayfly-copy-data"), { "visit:a": { count: 3 } });
     assert.deepEqual(JSON.parse(exported), { "visit:a": { count: 3 } });
     assert.deepEqual(JSON.parse(await data.export("mayfly-none-data")), {});

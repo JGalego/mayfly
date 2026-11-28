@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { appUrl } from "../core/app-url.ts";
+import type { KubeObject } from "../core/kube.ts";
 import { phoneDoorPort, phoneSidePort } from "../core/phone.ts";
 import { appObjects } from "./app-objects.ts";
 import { generateApp, listenFor, outcomeOf, type Ask, type Attempt, type Generation } from "./generate.ts";
@@ -287,9 +288,10 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       if (app.keepsData === true && version.keepsData === true) {
         watch({ kind: "trying" });
         const trial = await builder.trial(image, backup === undefined ? dataVolumeName(name) : backupVolumeName(backup));
-        if (!trial.ok) throw new DoesNotFit(trial.problem, offer);
+        if (!trial.ok) throw trial.misfit === true ? new DoesNotFit(trial.problem, offer) : new Error(trial.problem);
       }
-      const kept = backup === undefined ? { ...app, ...(await backedUp(app, { version: id })) } : await putBack(state, app, backup, runningVersion(app)?.image ?? image);
+      await withoutStrayData(app, version);
+      const kept = backup !== undefined ? await putBack(state, app, backup, runningVersion(app)?.image ?? image) : app.keepsData === true ? await backedUp(state, app, { version: id }) : app;
       // Versions go in backticks, like app names, so shells set them apart.
       const note = backup === undefined ? `Deployed version \`${id}\`: “${version.request}”` : `Deployed version \`${id}\` with backup \`${backup}\`: “${version.request}”`;
       const conversation: Turn[] = [
@@ -300,14 +302,11 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         ...kept,
         ...(app.head === null || app.head === id ? {} : { previous: app.head }),
         ...keeping(version),
-        backups: await lastBackups(kept.backups ?? []),
         head: id,
         conversation: [...app.conversation, ...conversation],
       };
-      const nextState = withApp(state, next);
       watch({ kind: "deploying" });
-      await store.save(await signInAndRun(nextState, next, image));
-      return appView(next);
+      return appView(await savedWithLastBackups(await signInAndRun(withApp(state, next), next, image), name));
     }));
   }
 
@@ -360,9 +359,10 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     watch({ kind: "deploying" });
     let ready = nextState;
     try {
-      ran = { ...ran, ...(await backedUp(app, { version: running.id })) };
+      if (app.keepsData === true) ran = await backedUp(nextState, ran, { version: running.id });
+      else await withoutStrayData(app, running);
       ready = await signInAndRun(withApp(nextState, ran), ran, running.image);
-      await store.save(ready);
+      ran = await savedWithLastBackups(ready, name);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       // The version stays the one to run, so Start runs it, and Undo still goes back to the one before.
@@ -444,37 +444,73 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     if (state.phoneHost !== null) await phoneNetwork.serve(phoneSidePort(app.hostPort), phoneDoorPort(app.hostPort));
   }
 
-  /** Copies an app's records before a change could touch them, keeping the last few copies. An app that keeps none has none to copy. */
-  async function backedUp(app: App, before: Backup["before"]): Promise<Pick<App, "backups">> {
-    if (app.keepsData !== true) return {};
-    const backup = await backUp(app.name, before);
-    return { backups: await lastBackups([...(app.backups ?? []), backup]) };
-  }
-
-  async function backUp(name: string, before: Backup["before"]): Promise<Backup> {
+  /**
+   * Copies an app's records before a change could touch them, and saves the state that lists the copy, so a step that fails
+   * after still has it. An app with no records yet gets none. Returns the app with its new backup.
+   */
+  async function backedUp(state: State, app: App, before: Backup["before"]): Promise<App> {
     const backup: Backup = { id: randomBytes(4).toString("hex"), at: Date.now(), before };
-    await data.copy(dataVolumeName(name), backupVolumeName(backup.id));
-    return backup;
+    if (!(await data.copy(dataVolumeName(app.name), backupVolumeName(backup.id)))) return app;
+    const next: App = { ...app, backups: [...(app.backups ?? []), backup] };
+    await store.save(withApp(state, next));
+    return next;
   }
 
-  /** The last few backups, deleting the older ones' copies. */
-  async function lastBackups(backups: readonly Backup[]): Promise<Backup[]> {
+  /** Saves the state with the app's last few backups, then deletes the older ones' copies, which nothing lists any more. */
+  async function savedWithLastBackups(state: State, name: string): Promise<App> {
+    const app = existingApp(state, name);
+    const backups = app.backups ?? [];
+    const kept: App = backups.length > BACKUPS ? { ...app, backups: backups.slice(-BACKUPS) } : app;
+    await store.save(withApp(state, kept));
     for (const old of backups.slice(0, -BACKUPS)) await data.remove(backupVolumeName(old.id));
-    return backups.slice(-BACKUPS);
+    return kept;
   }
 
   /**
    * Puts a backup's records in place of the app's, stopping the app first so nothing writes to them meanwhile. The records it
-   * replaces become a backup, which the state keeps before they go. Returns the app with that backup.
+   * replaces become a backup first. If the backup's can't be copied in, the app's go back and it runs on them again.
    */
   async function putBack(state: State, app: App, backup: string, image: string): Promise<App> {
-    await deployer.stop(appObjects(app, image, identity.settingsFor(app, signInPortOf(state))));
-    const replaced = await backUp(app.name, { restore: backup });
-    const saved: App = { ...app, backups: [...(app.backups ?? []), replaced] };
-    await store.save(withApp(state, saved));
-    await data.remove(dataVolumeName(app.name));
-    await data.copy(backupVolumeName(backup), dataVolumeName(app.name));
-    return saved;
+    await deployer.stop(objectsOf({ state, app, image }));
+    const saved = await backedUp(state, app, { restore: backup });
+    const replaced = saved === app ? undefined : saved.backups?.at(-1);
+    const runAgain = async (): Promise<void> => store.save(await signInAndRun(withApp(state, saved), saved, image));
+    try {
+      if (await data.copy(backupVolumeName(backup), dataVolumeName(app.name))) return saved;
+    } catch (error) {
+      // Cut short, the copy may have taken the app's records with it.
+      if (replaced !== undefined) await data.copy(backupVolumeName(replaced.id), dataVolumeName(app.name));
+      await runAgain();
+      throw error;
+    }
+    await runAgain();
+    throw new Error(`Backup \`${backup}\` is gone`);
+  }
+
+  /** A version that keeps records, running for an app that kept none, starts with none: a volume of its name is another's leftover. */
+  async function withoutStrayData(app: App, version: { readonly keepsData?: boolean }): Promise<void> {
+    if (app.keepsData !== true && version.keepsData === true) await data.remove(dataVolumeName(app.name));
+  }
+
+  /**
+   * Runs a renamed app on a copy of its records, stopping it under the old name first so nothing writes to them meanwhile. The
+   * old name's records go only once the new name runs and is saved. If it doesn't, the copy goes and the app runs as it was.
+   */
+  async function movedData(from: Placed, to: Placed): Promise<void> {
+    await deployer.stop(objectsOf(from));
+    try {
+      await data.copy(dataVolumeName(from.app.name), dataVolumeName(to.app.name));
+      await store.save(await signInAndRun(to.state, to.app, to.image));
+    } catch (error) {
+      await deployer.remove(objectsOf(to));
+      await store.save(await signInAndRun(from.state, from.app, from.image));
+      throw error;
+    }
+    await deployer.remove(objectsOf(from));
+  }
+
+  function objectsOf({ state, app, image }: Placed): KubeObject[] {
+    return appObjects(app, image, identity.settingsFor(app, signInPortOf(state)));
   }
 
   /** Puts back a backup's records, once the running version fits them. The conversation keeps it. */
@@ -498,10 +534,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       { from: "person", text: said, at: started },
       { from: "mayfly", text: `Restored backup \`${id}\``, versions: [], took: Date.now() - started, at: Date.now() },
     ];
-    const next: App = { ...saved, backups: await lastBackups(saved.backups ?? []), conversation: [...app.conversation, ...turns] };
-    const nextState = withApp(state, next);
-    await store.save(await signInAndRun(nextState, next, image));
-    return appView(next);
+    const next: App = { ...saved, conversation: [...app.conversation, ...turns] };
+    return appView(await savedWithLastBackups(await signInAndRun(withApp(state, next), next, image), name));
   }
 
   /**
@@ -559,7 +593,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     const app = existingApp(state, name);
     const running = runningVersion(app);
     if (running !== undefined) {
-      await deployer.remove(appObjects(app, running.image, identity.settingsFor(app, signInPortOf(state))));
+      await deployer.remove(objectsOf({ state, app, image: running.image }));
       if (state.phoneHost !== null) await phoneNetwork.stop(phoneSidePort(app.hostPort));
     }
     await builder.forget(name);
@@ -686,22 +720,18 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         };
         const running = runningVersion(app);
         // The pod, the sign-in client and its cookie all carry the name, so the app stops under the old one and starts under the new.
-        let ready = next;
-        if (running !== undefined) {
+        if (running === undefined) await store.save(await syncSignIn(next));
+        else {
           watch({ kind: "building" });
           const image = await builder.build(newName, running.routes);
           watch({ kind: "deploying" });
-          const objects = appObjects(app, running.image, identity.settingsFor(app, signInPortOf(state)));
-          if (app.keepsData === true) {
-            // Stopped first, so nothing writes to its records while they're copied to the new name.
-            await deployer.stop(objects);
-            await data.copy(dataVolumeName(name), dataVolumeName(newName));
+          if (app.keepsData === true) await movedData({ state, app, image: running.image }, { state: next, app: renamed, image });
+          else {
+            await deployer.remove(objectsOf({ state, app, image: running.image }));
+            await store.save(await signInAndRun(next, renamed, image));
           }
-          await deployer.remove(objects);
-          ready = await signInAndRun(next, renamed, image);
-        } else ready = await syncSignIn(next);
+        }
         await builder.forget(name);
-        await store.save(ready);
         return appView(renamed);
       }));
     },
@@ -945,6 +975,13 @@ class DoesNotFit extends Error {
     super(problem);
     this.offer = offer;
   }
+}
+
+/** An app as it runs, or is about to: in what state, on which image. */
+interface Placed {
+  readonly state: State;
+  readonly app: App;
+  readonly image: string;
 }
 
 /** Where a deploy's records come from: a backup's in place of the app's, or the app's, with a backup to offer if they don't fit. */

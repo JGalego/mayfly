@@ -27,8 +27,8 @@ export interface Deployer {
 
 /** The volumes apps keep their records on, and their backups, by name. A volume that doesn't exist holds no records. */
 export interface AppData {
-  /** Copies the records on one volume to a new one. */
-  copy(from: string, to: string): Promise<void>;
+  /** Copies the records on one volume in place of another's, and says whether there were any. With none, it changes nothing. */
+  copy(from: string, to: string): Promise<boolean>;
   /** Deletes a volume. One that doesn't exist is gone already. */
   remove(volume: string): Promise<void>;
   /** Every record on a volume, as one JSON object by key. */
@@ -117,7 +117,8 @@ export interface ModelProvider {
 }
 
 /** How a trial went. A version that passed says whether it keeps data: whether it declares kinds of record. */
-export type Trial = { readonly ok: true; readonly keepsData: boolean } | { readonly ok: false; readonly problem: string };
+/** How a trial went. A failure is a misfit when the problem is stored records that don't fit the version. */
+export type Trial = { readonly ok: true; readonly keepsData: boolean } | { readonly ok: false; readonly problem: string; readonly misfit?: true };
 
 /** Whether the phone can reach this computer: its name on the private network, or what stands in the way. */
 export type PhoneNetworkStatus =
