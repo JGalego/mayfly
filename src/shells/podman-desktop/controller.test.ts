@@ -88,6 +88,34 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(calls, []);
   });
 
+  it("takes the next request after a post failed as Remove started", async () => {
+    const { handle, calls } = setUp({ apps: [lunch], postFails: ["state file busy"] });
+
+    await handle({ type: "remove", name: "lunch-split" });
+    await handle({ type: "send", app: "lunch-split", request: "add tips" });
+
+    assert.deepEqual(calls, ["change lunch-split add tips"]);
+  });
+
+  it("passes a new name too long for an app on to the engine, which says why it won't do", async () => {
+    const { handle, calls } = setUp({ apps: [lunch] });
+
+    await handle({ type: "rename", app: "lunch-split", name: "x".repeat(70) });
+
+    assert.deepEqual(calls, [`rename lunch-split ${"x".repeat(70)}`]);
+  });
+
+  it("says which stopped apps it left when other work came first", async () => {
+    const { handle, posted, finish } = setUp({ apps: [lunch], stopped: ["lunch-split", "notes"], waitForCreate: true });
+
+    const creating = handle({ type: "send", app: null, request: "split lunch bills" });
+    await handle({ type: "start-stopped" });
+    finish();
+    await creating;
+
+    assert.ok(posted.some((m) => m.type === "notice" && m.text === "Start the 2 stopped apps once this work is done"));
+  });
+
   it("takes the next request after a post failed as work started", async () => {
     const { handle, calls } = setUp({ apps: [lunch], postFails: ["state file busy"] });
 

@@ -374,10 +374,12 @@ async function open(name: string, session: Session): Promise<void> {
 async function remove(name: string, session: Session): Promise<void> {
   if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
   session.working = { app: name, request: `Remove ${name}`, kind: "remove", since: Date.now(), steps: [] };
-  await showState(session);
-  await session.engine.remove(name).finally(() => {
-    session.working = null;
-  });
+  // Shown as part of the work, so if even that fails, Mayfly isn't left busy.
+  await showState(session)
+    .then(() => session.engine.remove(name))
+    .finally(() => {
+      session.working = null;
+    });
   note(session, "info", `Removed ${name}`);
   await showState(session);
 }
@@ -402,8 +404,8 @@ async function startRunningAgain(session: Session): Promise<void> {
 }
 
 async function startEach(apps: readonly string[], session: Session): Promise<void> {
-  for (const app of apps) {
-    if (session.working !== null) return;
+  for (const [at, app] of apps.entries()) {
+    if (session.working !== null) return leftStopped(apps.slice(at), session);
     await run({ app, request: "Start the app", kind: "start" }, session, (watch) => session.engine.runAgain(app, watch)).catch(async (error: unknown) => {
       const text = `Mayfly could not start \`${app}\`: ${error instanceof Error ? error.message : String(error)}`;
       note(session, "error", text);
@@ -412,6 +414,13 @@ async function startEach(apps: readonly string[], session: Session): Promise<voi
       await showState(session);
     });
   }
+}
+
+// Other work came first, which the person asked for.
+async function leftStopped(apps: readonly string[], session: Session): Promise<void> {
+  const text = apps.length === 1 ? `Start \`${apps[0]}\` once this work is done` : `Start the ${apps.length} stopped apps once this work is done`;
+  note(session, "info", text);
+  await session.post({ type: "notice", text });
 }
 
 async function saveDeveloper(on: boolean, session: Session): Promise<void> {
@@ -597,8 +606,11 @@ const NAMED = ["app", "name", "id", "version", "from", "model", "pod", "containe
 function readRequest(message: unknown): FromUi | undefined {
   if (typeof message !== "object" || message === null) return undefined;
   const fields = message as Record<string, unknown>;
-  // Names and ids are short, and they end up in the state, the activity log and notifications.
-  if (NAMED.some((key) => typeof fields[key] === "string" && fields[key].length > MAX_NAME)) return undefined;
+  // Names and ids are short, and they end up in the state, the activity log and notifications. A new name is the person's, which the engine
+  // refuses with a reason, so it's only kept to a request's length.
+  const named = fields.type === "rename" ? NAMED.filter((key) => key !== "name") : NAMED;
+  if (named.some((key) => typeof fields[key] === "string" && fields[key].length > MAX_NAME)) return undefined;
+  if (typeof fields.name === "string" && fields.name.length > MAX_REQUEST) return undefined;
   const { type, app, request, question, name, apiKey, on, version, what, from, routes, message: words, model, id, pod, container, starred, email, url, files, shared, about, account, password } = fields;
   switch (type) {
     case "new-password": {

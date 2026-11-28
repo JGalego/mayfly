@@ -111,7 +111,7 @@ The runtime image uses Node 24 on [Wolfi](https://github.com/wolfi-dev), built w
 
 Pre-commit runs [hadolint](https://github.com/hadolint/hadolint) separately.
 
-CI publishes passing `main` builds to [`ghcr.io/jgalego/mayfly-runtime`](https://github.com/JGalego/mayfly/pkgs/container/mayfly-runtime) with commit SHA and `main` tags. It checks the rebuilt digest against the tested image, signs it with [Sigstore](https://www.sigstore.dev/) and attests its SBOM and build provenance. To verify:
+CI publishes passing `main` builds to [`ghcr.io/jgalego/mayfly-runtime`](https://github.com/JGalego/mayfly/pkgs/container/mayfly-runtime), and the extension to [`ghcr.io/jgalego/mayfly-extension`](https://github.com/JGalego/mayfly/pkgs/container/mayfly-extension), with commit SHA and `main` tags. It checks each rebuilt digest against the tested image, signs it with [Sigstore](https://www.sigstore.dev/) and attests its SBOM and build provenance. To verify either, here the runtime:
 
 ```sh
 gh attestation verify oci://ghcr.io/jgalego/mayfly-runtime:main --owner JGalego

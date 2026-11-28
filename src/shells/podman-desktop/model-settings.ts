@@ -15,7 +15,7 @@ export interface ModelPorts {
 export async function saveModel(setting: ModelSetting, apiKey: string, { settings, keys }: ModelPorts): Promise<string | undefined> {
   const cleaned = cleanedUp(setting);
   const current = settings.models();
-  const problem = problemWith(cleaned) ?? nameTaken(cleaned, current.models);
+  const problem = problemWith(cleaned) ?? nameTaken(cleaned, current.models) ?? problemWithKey(apiKey);
   if (problem !== undefined) return problem;
   const saved = { ...cleaned, id: cleaned.id === "" ? randomUUID() : cleaned.id };
   const exists = current.models.some((model) => model.id === saved.id);
@@ -72,6 +72,11 @@ function problemWith({ provider, baseUrl, model, name }: ModelSetting): string |
   if (model.length > MAX_MODEL_NAME) return `Keep the model's name under ${MAX_MODEL_NAME} characters`;
   if (name !== undefined && name.length > MAX_NAME) return `Keep the name under ${MAX_NAME} characters`;
   return undefined;
+}
+
+// A key goes in a header, which takes only plain ASCII: a zero-width space or a curly quote from a copy would fail every call.
+function problemWithKey(key: string): string | undefined {
+  return /^[\x21-\x7e]*$/.test(key) ? undefined : "Paste the key again as it has a character no key has";
 }
 
 // /model finds a model by what the page calls it, so no two can share that.

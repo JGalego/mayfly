@@ -17,6 +17,14 @@ function ports(models: Models = { ...FIRST_MODELS, models: [...FIRST_MODELS.mode
 }
 
 describe("a model's key", () => {
+  it("is refused with a character no key has, as a copy can bring along, and kept as it was", async () => {
+    for (const key of ["sk-\u200bproj", "“sk-proj”", "sk proj"]) {
+      const store = ports();
+
+      assert.match((await saveModel(GROQ, key, store)) ?? "", /Paste the key again/, key);
+    }
+  });
+
   it("goes once no model uses its endpoint, so a model added there later doesn't use it unasked", async () => {
     const store = ports({ ...FIRST_MODELS, models: [...FIRST_MODELS.models, GROQ, { ...GROQ, id: "groq-2", model: "llama" }] });
 
