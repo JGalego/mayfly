@@ -42,8 +42,8 @@ with Diagram("", filename=str(HERE / "architecture"), outformat="png", show=Fals
     mail = Custom(label("Your mail server", "if you add one"), logo("mail"))
 
     with Cluster("Your computer", graph_attr=BOX):
-        browser = Client(label("Your browser"))
         serve = Custom(label("Tailscale Serve", "HTTPS on your tailnet"), logo("tailscale"))
+        browser = Client(label("Your browser"))
 
         with Cluster("Podman Desktop", graph_attr=BOX):
             mayfly = Custom(label("Mayfly extension"), logo("mayfly"))
