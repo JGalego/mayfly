@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readJson, writeJson } from "../../src/adapters/json-file/json-file.ts";
@@ -39,6 +39,30 @@ describe("the JSON file store", () => {
 
     // The one asked for last is the one kept.
     assert.deepEqual(await readJson(path), values[1]);
+  });
+
+  it("reads what it held before the last save when the file doesn't parse, or a crash left none", async () => {
+    const path = await newPath();
+    await writeJson(path, { apps: "before" });
+    await writeJson(path, { apps: "after" });
+
+    await writeFile(path, '{"apps": "aft');
+    const broken = await readJson(path);
+    await rm(path);
+    const gone = await readJson(path);
+
+    assert.deepEqual([broken, gone], [{ apps: "before" }, { apps: "before" }]);
+  });
+
+  it("reads the file once, as Mayfly alone writes it", async () => {
+    const path = await newPath();
+    const store = jsonFileStore(path);
+    await store.save(state);
+    await store.load();
+
+    await writeFile(path, "not what Mayfly wrote");
+
+    assert.deepEqual(await store.load(), state);
   });
 
   it("keeps the file readable by its owner only, since it holds secrets", async () => {
