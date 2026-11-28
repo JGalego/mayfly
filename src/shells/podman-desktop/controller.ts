@@ -93,7 +93,7 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       if (request.email !== undefined) return session.post({ type: "password", email: request.email, password: (await session.engine.person(request.email)).password });
       return session.post({ type: "password", password: (await session.engine.owner()).password });
     case "save-model":
-      return settle(saveModel(request.model, request.apiKey.trim(), session), session, "Saved");
+      return settle(saveModel(request.model, request.apiKey.trim(), session), session, "Saved", "model");
     case "remove-model":
       return settle(removeModel(request.id, session), session);
     case "default-model":
@@ -105,13 +105,15 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return showState(session);
     case "owner-email":
       await session.engine.changeEmail(request.email);
+      await session.post({ type: "form-saved", form: "email" });
       await session.post({ type: "notice", text: "Sign-in email updated" });
       return showState(session);
     case "new-password":
       if (request.email !== undefined) return newPersonPassword(request.email, request.password, session);
-      if (request.password !== undefined) return settle(session.engine.newPassword(request.password).then(() => undefined), session, "Password changed");
+      if (request.password !== undefined) return settle(session.engine.newPassword(request.password).then(() => undefined), session, "Password changed", "password");
       // Straight to the clipboard: the page gets a password only when the person asks to see it.
       await session.copy((await session.engine.newPassword()).password);
+      await session.post({ type: "form-saved", form: "password" });
       return session.post({ type: "notice", text: "The new password is on your clipboard" });
     case "add-person":
       return addPerson(request.email, session);
@@ -224,9 +226,10 @@ async function useModel(app: string, model: string, session: Session): Promise<v
 }
 
 /** Shows the outcome of a settings change: what is wrong with it, or the new state. */
-async function settle(change: Promise<string | undefined | void>, session: Session, done?: string): Promise<void> {
+async function settle(change: Promise<string | undefined | void>, session: Session, done?: string, form?: Extract<ToUi, { type: "form-saved" }>["form"]): Promise<void> {
   const problem = await change;
   if (typeof problem === "string") return void (await session.post({ type: "error", text: problem }));
+  if (form !== undefined) await session.post({ type: "form-saved", form });
   if (done !== undefined) await session.post({ type: "notice", text: done });
   await showState(session);
 }
@@ -481,6 +484,7 @@ async function removePerson(email: string, session: Session): Promise<void> {
 async function newPersonPassword(email: string, chosen: string | undefined, session: Session): Promise<void> {
   if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
   const person = await session.engine.newPersonPassword(email, chosen);
+  await session.post({ type: "form-saved", form: "password" });
   note(session, "info", `New password for ${person.email}`);
   await showState(session);
   await session.post({ type: "offer-email", about: "new-password", email: person.email });
@@ -513,6 +517,7 @@ async function saveMail(account: MailAccountView, password: string, session: Ses
   const problem = await saveMailAccount(account, password, session);
   if (problem !== undefined) return void (await session.post({ type: "error", text: problem }));
   const saved = await mailAccountView(session);
+  await session.post({ type: "form-saved", form: "mail" });
   await session.post({ type: "notice", text: `Mayfly sends email from \`${saved?.from}\` now` });
   await showState(session);
 }

@@ -33,8 +33,8 @@ export function setUpModels(post: (message: FromUi) => void, redraw: () => void)
     event.preventDefault();
     if (editing === undefined || !isProvider(provider.value)) return;
     saving = true;
+    // The key stays in the field until the save goes through, so a refused one can be tried again as it was.
     post({ type: "save-model", model: { id: editing, provider: provider.value, baseUrl: endpoint.value, model: modelName.value, name: called.value }, apiKey: apiKey.value });
-    apiKey.value = "";
   });
 }
 
@@ -55,8 +55,10 @@ export function openForm(model: ModelView | undefined): void {
 export function savedModel(kept: boolean): boolean {
   if (!saving) return false;
   saving = false;
-  if (kept) editing = undefined;
-  return kept;
+  if (!kept) return false;
+  editing = undefined;
+  apiKey.value = "";
+  return true;
 }
 
 /** Each model as a card, with how its key fared when the doctor tried it, or undefined while it tries. */

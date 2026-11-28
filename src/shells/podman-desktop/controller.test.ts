@@ -289,6 +289,7 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(calls, ["password my own passphrase", "password ana@example.com ana's own passphrase"]);
     assert.deepEqual(copied, []);
     assert.deepEqual(posted.filter((message) => message.type === "notice"), [{ type: "notice", text: "Password changed" }]);
+    assert.deepEqual(posted.filter((message) => message.type === "form-saved"), [{ type: "form-saved", form: "password" }, { type: "form-saved", form: "password" }]);
   });
 
   it("marks an app as a favourite", async () => {
@@ -625,6 +626,7 @@ describe("the Mayfly panel's controller", () => {
 
     assert.deepEqual(savedKeys, [[OPENAI_ENDPOINT, "sk-proj-abc"]]);
     assert.ok(!JSON.stringify(posted).includes("sk-proj-abc"));
+    assert.equal(posted.filter((message) => message.type === "form-saved").length, 2);
     assert.deepEqual(
       stateOf(posted.at(-1))?.models.map((model) => [model.label, model.hasApiKey]),
       [
@@ -668,6 +670,7 @@ describe("the Mayfly panel's controller", () => {
     await handle({ type: "save-model", model: { ...openai, model: " " }, apiKey: "" });
 
     assert.equal(models().models.length, 1);
+    // No form-saved, so the form stays open with what was typed.
     assert.deepEqual(
       posted.map((m) => m.type),
       ["error", "error"],

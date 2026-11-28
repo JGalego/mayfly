@@ -53,6 +53,12 @@ export function offerEmail(mail: MailAbout, from: string | null): void {
   dialog.showModal();
 }
 
+/** A password or email typed into a card was saved, so its editor closes. */
+export function savedPerson(): void {
+  editing = undefined;
+  redraw();
+}
+
 /** The state came: whatever sharing was under way has run its course. */
 export function settleSharing(): void {
   sharing.clear();
@@ -183,8 +189,8 @@ function editor(email: string, what: "password" | "email", save: Save): HTMLForm
   input.autocomplete = what === "password" ? "new-password" : "off";
   if (what === "password") {
     input.type = "password";
-    input.minLength = 12;
-    input.placeholder = "At least 12 characters";
+    // Mayfly checks the length, as it counts characters and bytes as Dex does.
+    input.placeholder = "12 to 72 characters";
     input.setAttribute("aria-label", `New password for ${email}`);
   } else {
     input.type = "email";
@@ -197,11 +203,10 @@ function editor(email: string, what: "password" | "email", save: Save): HTMLForm
     editing = undefined;
     redraw();
   });
+  // The editor stays until the save goes through, so a refused password can be changed rather than typed again.
   const done = (value: string | undefined): void => {
-    editing = undefined;
     if (shown?.email === email) hidePassword();
     save(value, what);
-    redraw();
   };
   const random = h("button", "secondary", "Make one");
   random.type = "button";

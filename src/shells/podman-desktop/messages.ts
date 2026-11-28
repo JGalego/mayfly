@@ -148,6 +148,8 @@ export type ToUi =
   | { readonly type: "logs"; readonly pod: string; readonly container: string; readonly lines: readonly string[] }
   | { readonly type: "code"; readonly app: string; readonly version: string; readonly routes: string; readonly thinking: string }
   | { readonly type: "notice"; readonly text: string }
+  /** A form's save went through, so the page can close it: until then it keeps what was typed. */
+  | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" }
   /** The phone page's link with a pairing code, for the computer to show as a QR code until it expires. */
   | { readonly type: "pairing"; readonly url: string; readonly expires: number }
   /** Asks the owner whether to email someone about what just changed for them. */

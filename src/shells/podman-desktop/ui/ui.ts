@@ -28,7 +28,7 @@ import { renderStatusbar, setUpStatusbar } from "./statusbar.ts";
 import { openForm, renderModels, savedModel, setUpModels } from "./models.ts";
 import { popover } from "./popover.ts";
 import { passwordCard, PASSWORD_SHOWN_MS } from "./password-card.ts";
-import { offerEmail, renderPeople, renderShare, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
+import { offerEmail, renderPeople, renderShare, savedPerson, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
 import { renderMail, savedMail, setUpMail } from "./mail.ts";
 import { qrCode } from "./qr.ts";
 import { onPhone } from "../../../core/phone.ts";
@@ -272,14 +272,10 @@ post({ type: "ready" });
 
 function receive(message: ToUi): void {
   switch (message.type) {
-    case "state": {
-      const saved = savedModel(true);
-      savedMail(true);
-      receiveState(message);
-      // The model saved just now may have a new key, so the doctor tries it again.
-      if (saved) askDoctor();
-      return;
-    }
+    case "state":
+      return receiveState(message);
+    case "form-saved":
+      return closeSaved(message.form);
     case "progress":
       if (state !== undefined) state = { ...state, working: message.working };
       return render();
@@ -327,6 +323,15 @@ function receive(message: ToUi): void {
       savedMail(false);
       return showError(message.text, message.recorded === true);
   }
+}
+
+/** Closes the form whose save went through. */
+function closeSaved(form: Extract<ToUi, { type: "form-saved" }>["form"]): void {
+  // The model saved just now may have a new key, so the doctor tries it again.
+  if (form === "model" && savedModel(true)) askDoctor();
+  if (form === "mail") savedMail(true);
+  if (form === "password" || form === "email") savedPerson();
+  render();
 }
 
 function receiveState(next: State): void {
