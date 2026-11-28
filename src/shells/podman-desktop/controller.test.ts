@@ -69,6 +69,15 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(opened, [lunch.url]);
   });
 
+  it("leaves a new app a phone asked for closed on the computer, where the phone's holder could have it open with the owner's sign-in", async () => {
+    const { handle, posted, opened } = setUp({ apps: [] });
+
+    await handle({ type: "send", app: null, request: "split lunch bills" }, "phone");
+
+    assert.deepEqual(posted.at(-1), { type: "created", name: "lunch-split" });
+    assert.deepEqual(opened, []);
+  });
+
   it("shows each step of the work as it happens", async () => {
     const { handle, posted } = setUp({ apps: [], steps: [writing, { kind: "wrote", routes: "x" }] });
 
@@ -334,15 +343,25 @@ describe("the Mayfly panel's controller", () => {
       assert.equal(stateOf(posted.at(-1))?.phoneCreation, true);
     });
 
-    it("turns off by stopping the phone page and forgetting every paired phone", async () => {
+    it("turns off by forgetting every paired phone, then stopping the phone page", async () => {
       const { handle, posted, calls } = setUp({ apps: [lunch], phones });
       await handle({ type: "phone", on: true });
       await handle({ type: "phone-creation", on: true });
 
       await handle({ type: "phone-creation", on: false });
 
-      assert.deepEqual(calls.slice(2), ["stop the phone page", "forget phone a1b2c3d4", "forget phone e5f6a7b8"]);
+      assert.deepEqual(calls.slice(2), ["forget phone a1b2c3d4", "forget phone e5f6a7b8", "stop the phone page"]);
       assert.deepEqual([stateOf(posted.at(-1))?.phoneCreation, stateOf(posted.at(-1))?.phones], [false, []]);
+    });
+
+    it("forgets every phone even when the private network won't stop serving the page", async () => {
+      const { handle, calls } = setUp({ apps: [lunch], phones, pageStopFails: "Tailscale could not stop serving port 38099" });
+      await handle({ type: "phone", on: true });
+      await handle({ type: "phone-creation", on: true });
+
+      await handle({ type: "phone-creation", on: false });
+
+      assert.deepEqual(calls.slice(2), ["forget phone a1b2c3d4", "forget phone e5f6a7b8", "stop the phone page"]);
     });
 
     it("turns off with phone access, which the page needs", async () => {
@@ -833,13 +852,15 @@ interface Options {
   phones?: PhoneView[];
   /** Why turning phone access on fails, if it does. */
   phoneFails?: string;
+  /** Why the private network won't stop serving the phone page. */
+  pageStopFails?: string;
   /** Why the mail server won't let Mayfly sign in, if it won't. */
   signInFails?: string;
   /** Why an email doesn't go, if it doesn't. */
   sendFails?: string;
 }
 
-function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, signInFails, sendFails }: Options) {
+function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, signInFails, sendFails }: Options) {
   let phoneHost: string | null = null;
   let phoneCreation = false;
   let phones = [...paired];
@@ -1008,7 +1029,10 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     },
     phonePage: {
       start: async () => void calls.push("serve the phone page"),
-      stop: async () => void calls.push("stop the phone page"),
+      stop: async () => {
+        calls.push("stop the phone page");
+        if (pageStopFails !== undefined) throw new Error(pageStopFails);
+      },
     },
     keys: {
       has: async (endpoint) => keys.has(endpoint),

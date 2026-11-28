@@ -55,14 +55,17 @@ export interface ControllerPorts {
 // The work under way, one piece at a time, for the page to follow. The engine keeps changes to the state in order.
 type Session = ControllerPorts & { working: Progress | null; draftDue: boolean; activity: Activity[]; focused: boolean };
 
+/** Who asked: Mayfly's tab on the computer, or a paired phone. */
+export type Asker = "tab" | "phone";
+
 /** Handles what the page asks for. The page is trusted with nothing: it names apps, never URLs, and sees no secret but a password the person asks to see. */
-export function createController(ports: ControllerPorts): (message: unknown) => Promise<void> {
+export function createController(ports: ControllerPorts): (message: unknown, from?: Asker) => Promise<void> {
   const session: Session = { ...ports, working: null, draftDue: false, activity: [], focused: true };
-  return async (message) => {
+  return async (message, from = "tab") => {
     const request = readRequest(message);
     if (request === undefined) return;
     try {
-      await handle(request, session);
+      await handle(request, session, from);
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       note(session, "error", text);
@@ -72,12 +75,12 @@ export function createController(ports: ControllerPorts): (message: unknown) => 
   };
 }
 
-async function handle(request: FromUi, session: Session): Promise<unknown> {
+async function handle(request: FromUi, session: Session, from: Asker): Promise<unknown> {
   switch (request.type) {
     case "ready":
       return showState(session);
     case "send":
-      return send({ ...request, request: request.request.trim() }, session);
+      return send({ ...request, request: request.request.trim() }, session, from);
     case "open":
       return open(request.name, session);
     case "open-link":
@@ -185,7 +188,7 @@ async function handle(request: FromUi, session: Session): Promise<unknown> {
   }
 }
 
-async function send(work: Work, session: Session): Promise<void> {
+async function send(work: Work, session: Session, from: Asker): Promise<void> {
   const files = filesOf(work.files ?? []);
   const problem = problemWithWork(work, session) ?? problemWithFiles(files);
   if (problem !== undefined) return void (await session.post({ type: "error", text: problem }));
@@ -204,7 +207,8 @@ async function send(work: Work, session: Session): Promise<void> {
   });
   if (work.app !== null) return;
   await session.post({ type: "created", name: app.name });
-  if (app.head !== null) await session.openExternal(app.url);
+  // Opened for the person at the computer only: a lost phone could otherwise have a page it asked for open with the owner's sign-in.
+  if (app.head !== null && from === "tab") await session.openExternal(app.url);
 }
 
 async function useModel(app: string, model: string, session: Session): Promise<void> {
@@ -433,10 +437,11 @@ async function setPhoneCreation(on: boolean, session: Session): Promise<void> {
   await showState(session);
 }
 
-// A phone paired for the page has nothing to open once the page is gone, so none stays paired.
+// A phone paired for the page has nothing to open once the page is gone, so none stays paired. They go first, so a private
+// network that won't stop serving the page leaves no phone able to use it, and the setting stays on for another try.
 async function stopPhoneCreation(session: Session): Promise<void> {
-  await session.phonePage.stop();
   for (const phone of await session.engine.phones()) await session.engine.forgetPhone(phone.id);
+  await session.phonePage.stop();
   await session.settings.savePhoneCreation(false);
 }
 

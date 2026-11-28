@@ -54,7 +54,7 @@ export async function activate(context: api.ExtensionContext): Promise<void> {
     startServer: (candidates) =>
       startPhoneServer(
         {
-          handle: (message) => handle(message),
+          handle: (message) => handle(message, "phone"),
           pages,
           phones: {
             async pair(code, name) {

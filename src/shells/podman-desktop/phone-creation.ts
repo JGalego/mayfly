@@ -21,7 +21,7 @@ export interface PhoneCreationPorts {
 export interface PhoneCreation {
   /** Serves the phone page and puts it on the private network. */
   start(): Promise<void>;
-  /** Takes the phone page off the private network and stops serving it. */
+  /** Stops serving the phone page and takes it off the private network. */
   stop(): Promise<void>;
   /** Stops serving the phone page, as Podman Desktop closes, and leaves it on the private network, which then says Mayfly isn't answering. */
   close(): Promise<void>;
@@ -45,9 +45,10 @@ export function phoneCreation({ startServer, network }: PhoneCreationPorts): Pho
       }
       server = started;
     },
+    // Closed first, so a network that won't let go still leaves nothing answering.
     async stop() {
-      await network.stop(PHONE_SIDE);
       await close();
+      await network.stop(PHONE_SIDE);
     },
     close,
   };

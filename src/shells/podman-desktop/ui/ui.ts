@@ -359,6 +359,8 @@ function go(next: View): void {
     if (arriving) askSettings();
     return;
   }
+  // Fitted again once the chat shows: while hidden, the box had no height to measure.
+  fitRequest();
   request.focus();
   // A conversation opens at its latest message; history and code open at the top.
   const thread = element("thread");
@@ -741,15 +743,14 @@ function render(): void {
   renderDeployDialog();
 }
 
-function renderPhoneSetting({ phoneHost }: State): void {
+function renderPhoneSetting({ phoneHost, phones }: State): void {
   const box = element<HTMLInputElement>("phone-access");
   if (!phoneSwitching) box.checked = phoneHost !== null;
   box.disabled = phoneSwitching;
-  element("phone-note").textContent = phoneSwitching
-    ? `Turning ${box.checked ? "on" : "off"} phone access…`
-    : phoneHost !== null
-      ? `Apps open at ${phoneHost} on your tailnet and turning this off restarts them`
-      : "Tailscale lists this computer's name in public certificate logs but the apps stay on your tailnet";
+  const note = element("phone-note");
+  if (phoneSwitching) note.replaceChildren(`Turning ${box.checked ? "on" : "off"} phone access…`);
+  else if (phoneHost === null) note.replaceChildren("Tailscale lists this computer's name in public certificate logs but the apps stay on your tailnet");
+  else note.replaceChildren("Apps open at ", nameChip(phoneHost), ` on your tailnet and turning this off restarts them${phones.length > 0 ? " and unpairs every phone" : ""}`);
 }
 
 function renderPhoneCreation({ phoneHost, phoneCreation, phones }: State): void {
@@ -759,7 +760,8 @@ function renderPhoneCreation({ phoneHost, phoneCreation, phones }: State): void 
   const note = element("phone-creation-note");
   if (phoneHost === null) note.replaceChildren("Needs phone access");
   else if (!phoneCreation) note.replaceChildren("A page for making and changing apps from a phone you pair");
-  else note.replaceChildren("Paired phones make and change apps at ", nameChip(phonePageUrl(phoneHost)), " but can't see settings or remove anything");
+  else if (phones.length === 0) note.replaceChildren("Paired phones make and change apps at ", nameChip(phonePageUrl(phoneHost)), " but can't see settings or remove anything");
+  else note.replaceChildren("Paired phones make and change apps at ", nameChip(phonePageUrl(phoneHost)), " and turning this off unpairs them");
   element("phone-pairing").hidden = !phoneCreation;
   element("paired-phones").replaceChildren(...phones.map(pairedPhone));
   // The code is spent once a phone pairs with it.

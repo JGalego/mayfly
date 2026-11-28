@@ -1,5 +1,6 @@
 import { onPhone } from "../../core/phone.ts";
 import type { AppView } from "../../engine/engine.ts";
+import type { Step } from "../../engine/step.ts";
 import type { FromUi, Progress, ToUi } from "./messages.ts";
 
 /** An app as the phone sees it: at its phone address, without who it's shared with, its versions or what it spent. */
@@ -29,9 +30,16 @@ export function forPhone(message: ToUi): ToPhone | null {
   return { type: "state", apps: message.apps.map((app) => phoneApp(app, host)), working: message.working === null ? null : phoneWork(message.working) };
 }
 
-// The model's code and thinking are for developers. The phone sees the stages, and an answer as it's written.
+// The model's code and thinking, and what a failed trial showed, are for developers. The phone sees the stages, and an answer as it's written.
 function phoneWork(work: Progress): Progress {
-  return { ...work, steps: work.steps.filter((step) => step.kind !== "thinking" && (step.kind !== "draft" || work.kind === "ask")) };
+  return { ...work, steps: work.steps.flatMap((step) => phoneStep(step, work.kind)) };
+}
+
+function phoneStep(step: Step, kind: Progress["kind"]): Step[] {
+  if (step.kind === "thinking" || step.kind === "wrote") return [];
+  if (step.kind === "draft") return kind === "ask" ? [step] : [];
+  if (step.kind === "failed") return [{ kind: "failed", problem: "" }];
+  return [step];
 }
 
 function heard(message: ToUi): message is Heard {

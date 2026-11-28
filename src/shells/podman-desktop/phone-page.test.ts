@@ -105,14 +105,24 @@ describe("what the phone hears", () => {
     assert.equal(forPhone({ ...state, phoneHost: null }), null);
   });
 
-  it("the stages of the work, but not the model's code or thinking, which are for developers", () => {
-    const steps = [{ kind: "writing", attempt: 1 }, { kind: "thinking", text: "Hmm" }, { kind: "draft", text: "export default" }, { kind: "building" }] as const;
+  it("the stages of the work, but not the model's code, thinking or what a failed trial showed, which are for developers", () => {
+    const steps = [
+      { kind: "writing", attempt: 1 },
+      { kind: "thinking", text: "Hmm" },
+      { kind: "draft", text: "export default" },
+      { kind: "wrote", routes: "export default app" },
+      { kind: "building" },
+      { kind: "failed", problem: "It did not start\n\nIts logs:\nat routes.ts:3" },
+    ] as const;
     const change: ToUi = { type: "progress", working: { app: "lunch", request: "add tips", kind: "change", since: 1, steps } };
     const ask: ToUi = { type: "progress", working: { app: "lunch", request: "who owes most?", kind: "ask", since: 1, steps } };
 
-    assert.deepEqual(stepsOf(forPhone(change)), ["writing", "building"]);
-    assert.deepEqual(stepsOf(forPhone(ask)), ["writing", "draft", "building"]);
-    assert.deepEqual(stepsOf(forPhone({ ...state, working: change.working })), ["writing", "building"]);
+    assert.deepEqual(stepsOf(forPhone(change)), ["writing", "building", "failed"]);
+    assert.deepEqual(stepsOf(forPhone(ask)), ["writing", "draft", "building", "failed"]);
+    assert.deepEqual(stepsOf(forPhone({ ...state, working: change.working })), ["writing", "building", "failed"]);
+    for (const heard of [forPhone(change), forPhone({ ...state, working: change.working })]) {
+      for (const said of ["export default app", "routes.ts"]) assert.ok(!JSON.stringify(heard).includes(said), said);
+    }
   });
 
   it("how the work goes, as the computer hears it", () => {

@@ -22,7 +22,16 @@ describe("making apps from the phone", () => {
     assert.equal(started.length, 1);
   });
 
-  it("takes the page off the private network, then stops serving it", async () => {
+  it("stops serving the page even when the private network won't let it go", async () => {
+    const { creation, closed } = setUp(18099, undefined, new Error("Tailscale could not stop serving port 38099"));
+    await creation.start();
+
+    await assert.rejects(creation.stop(), /could not stop serving/);
+
+    assert.equal(closed.count, 1);
+  });
+
+  it("stops serving the page, then takes it off the private network", async () => {
     const { creation, stopped, closed } = setUp();
     await creation.start();
 
@@ -51,7 +60,7 @@ describe("making apps from the phone", () => {
   });
 });
 
-function setUp(port = 18099, serveFails?: Error) {
+function setUp(port = 18099, serveFails?: Error, stopFails?: Error) {
   const started: (readonly number[])[] = [];
   const served: [number, number][] = [];
   const stopped: number[] = [];
@@ -66,7 +75,10 @@ function setUp(port = 18099, serveFails?: Error) {
         if (serveFails) throw serveFails;
         served.push([from, to]);
       },
-      stop: async (from) => void stopped.push(from),
+      stop: async (from) => {
+        if (stopFails) throw stopFails;
+        stopped.push(from);
+      },
     },
   });
   return { creation, started, served, stopped, closed };
