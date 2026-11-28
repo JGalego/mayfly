@@ -7,7 +7,7 @@ import { generateApp, listenFor, outcomeOf, type Ask, type Attempt, type Generat
 import { ASK_PROMPT, fixFor, questionFor, withFiles } from "./prompt.ts";
 import type { Attachment, FileData } from "./attachments.ts";
 import { errorsIn } from "./log-errors.ts";
-import { backupVolumeName, dataVolumeName, mayflyName, SIGN_IN } from "../core/names.ts";
+import { backupVolumeName, dataVolumeName, holdsRecords, mayflyName, SIGN_IN } from "../core/names.ts";
 import { parseAppName } from "../core/manifest.ts";
 import { PortTaken, type ContainerHealth, type ModelProvider, type PhoneNetworkStatus, type Ports } from "./ports.ts";
 import { chosenPassword, newPassword, newSecret } from "./secrets.ts";
@@ -170,6 +170,13 @@ export interface Engine {
   ledger(): Promise<readonly ModelCall[]>;
   /** How each app that should be running, and the sign-in service, is doing. */
   health(): Promise<ServiceHealth[]>;
+  /**
+   * Removes what work cut short left that holds no records anyone needs: trials, and pods of apps Mayfly doesn't have, which can
+   * hold an app's port. For when Podman Desktop opens, before any work.
+   */
+  clearLeftovers(): Promise<void>;
+  /** Mayfly's volumes of records that no app, backup or sign-in of its own uses, so it no longer knows whose they are. */
+  strayVolumes(): Promise<string[]>;
   /** The last lines one container of an app's pod, or the sign-in service's, wrote. No other pod's. */
   logs(pod: string, container: string): Promise<string[]>;
   /** The computer's name the phone opens apps on, or null while phone access is off. */
@@ -1046,6 +1053,21 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       ];
       const pods = await observer.health(services.map((service) => service.pod));
       return services.map((service) => ({ ...service, containers: pods.find((pod) => pod.pod === service.pod)?.containers ?? [] }));
+    },
+
+    clearLeftovers() {
+      return changing(async () => {
+        await builder.forgetTrials();
+        const state = await store.load();
+        const known = new Set([identity.pod, ...state.apps.map((app) => mayflyName(app.name))]);
+        for (const pod of (await observer.mayflyObjects()).pods) if (!known.has(pod)) await deployer.removePod(pod);
+      });
+    },
+
+    async strayVolumes() {
+      const state = await store.load();
+      const known = new Set([identity.volume, ...state.apps.flatMap((app) => [dataVolumeName(app.name), ...(app.backups ?? []).map((backup) => backupVolumeName(backup.id))])]);
+      return (await observer.mayflyObjects()).volumes.filter((volume) => holdsRecords(volume) && !known.has(volume));
     },
 
     async logs(pod, container) {

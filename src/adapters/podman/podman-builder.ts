@@ -13,13 +13,15 @@ import { SANDBOX } from "./sandbox.ts";
 
 const STARTUP_TIMEOUT_MS = 15_000;
 const POLL_MS = 500;
+// With underscores, which no app's name has, so nothing of an app's is ever taken for a trial's.
+const TRIAL = "mayfly_trial_";
 
 // Who the trial says is signed in, the way the auth proxy would.
 const TRIAL_USER = { "x-forwarded-user": "trial", "x-forwarded-email": "trial@mayfly.local", "x-forwarded-groups": "owner" };
 
 /** Builds app images on the runtime image and tries them out, on local Podman. */
 export function podmanBuilder(runtimeImage: string): Builder {
-  return { build: (name, routes) => build(runtimeImage, name, routes), trial, forget };
+  return { build: (name, routes) => build(runtimeImage, name, routes), trial, forget, forgetTrials };
 }
 
 /** Where an app's images go, one tag per version's code. */
@@ -51,6 +53,17 @@ async function forget(name: string): Promise<void> {
   if (images.length > 0) await run(["rmi", ...images]);
 }
 
+async function forgetTrials(): Promise<void> {
+  const containers = await trialObjects(["ps", "--all"], "{{.Names}}");
+  if (containers.length > 0) await podman(["rm", "--force", "--time", "0", ...containers]);
+  const volumes = await trialObjects(["volume", "ls"], "{{.Name}}");
+  if (volumes.length > 0) await podman(["volume", "rm", "--force", ...volumes]);
+}
+
+async function trialObjects(list: readonly string[], format: string): Promise<string[]> {
+  return (await podman([...list, "--format", format, "--filter", `name=^${TRIAL}`])).split("\n").filter(Boolean);
+}
+
 // The trial runs the model's code before anyone has looked at it, sandboxed, on a throwaway copy of the app's records.
 async function trial(image: string, records: string | null): Promise<Trial> {
   const tried = await tryOn(image, records);
@@ -66,8 +79,8 @@ const ON_NONE_IT_RUNS = "On no records it starts and its home page answers, so i
 type Tried = Trial & { readonly onRecords: boolean };
 
 async function tryOn(image: string, records: string | null): Promise<Tried> {
-  const container = `mayfly-trial-${randomUUID().slice(0, 8)}`;
-  const copy = `${container}-data`;
+  const container = `${TRIAL}${randomUUID().slice(0, 8)}`;
+  const copy = `${container}_data`;
   try {
     const onRecords = records !== null && (await copyData(image, records, copy));
     await podman(["run", "--detach", "--name", container, ...SANDBOX, "--volume", `${copy}:${DATA_DIR}:U`, "--env", `PORT=${APP_PORT}`, image]);

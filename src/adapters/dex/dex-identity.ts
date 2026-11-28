@@ -11,6 +11,7 @@ import { buildDex, DEX_POD, DEX_VOLUME, dexEndSession, dexSettings, PREFERRED_SI
 export function dexIdentity(logo?: string): IdentitySource {
   return {
     pod: DEX_POD,
+    volume: DEX_VOLUME,
     preferredPort: PREFERRED_SIGN_IN_PORT,
 
     async sync(state, port) {

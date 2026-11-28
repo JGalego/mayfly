@@ -1,4 +1,5 @@
 import type { Check, Outcome } from "../doctor.ts";
+import { withChips } from "./chips.ts";
 import { h, keepTime } from "./dom.ts";
 
 const MARK: Record<Outcome | "skip", string> = { pass: "✓", warn: "!", fail: "✗", skip: "–" };
@@ -8,7 +9,7 @@ export function doctorView(checks: readonly Check[] | undefined): HTMLLIElement[
   if (checks === undefined) return [h("li", "quiet", "Checking…")];
   return checks.map(({ name, status, detail }) => {
     const mark = status === "checking" ? keepTime(h("span", "finding-mark spinner")) : findingMark(status);
-    return h("li", `finding ${status}`, mark, h("div", "", h("p", "finding-name", name), h("p", "quiet", status === "checking" ? "Checking…" : detail)));
+    return h("li", `finding ${status}`, mark, h("div", "", h("p", "finding-name", name), h("p", "quiet", ...(status === "checking" ? ["Checking…"] : withChips(detail)))));
   });
 }
 

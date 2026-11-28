@@ -12,9 +12,10 @@ export const podmanDeployer: Deployer = {
   // A pod's volumes would outlive it: its records and the copy Podman makes of its proxy's settings. Podman takes the records'
   // through the pod's claim on them, and Podman 5.8 fails when the claim is listed too, the volume already gone.
   remove: (objects) => down(objects.filter((object) => object.kind !== "PersistentVolumeClaim"), { volumes: true }),
+  removePod: async (name) => void (await podman(["pod", "rm", "--force", "--ignore", name])),
 };
 
-export const podmanObserver: Observer = { health, logs };
+export const podmanObserver: Observer = { health, logs, mayflyObjects };
 
 /** The fields of `podman ps --format json` that say how a container is doing. */
 interface Listed {
@@ -41,6 +42,11 @@ export async function logs(pod: string, container: string, lines: number): Promi
   const { code, stdout, stderr } = await run(["logs", "--tail", String(lines), "--timestamps", `${pod}-${container}`]);
   if (code !== 0) throw new Error(`podman logs failed: ${stderr.trim()}`);
   return [...stdout.split("\n"), ...stderr.split("\n")].filter((line) => line !== "").sort();
+}
+
+async function mayflyObjects(): Promise<{ pods: string[]; volumes: string[] }> {
+  const named = async (args: readonly string[]): Promise<string[]> => (await podman([...args, "--format", "{{.Name}}", "--filter", "name=^mayfly-"])).split("\n").filter(Boolean);
+  return { pods: await named(["pod", "ps"]), volumes: await named(["volume", "ls"]) };
 }
 
 /** Podman's own version and its machine's, the machine's null when it does not answer, or undefined with no Podman at all. */

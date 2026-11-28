@@ -91,7 +91,8 @@ export async function activate(context: api.ExtensionContext): Promise<void> {
   if (settings().get<boolean>("phoneCreation") === true && (await engine.phoneAccess()) !== null) {
     phonePage.start().catch((error: unknown) => api.window.showNotification({ title: "Mayfly", body: `The phone page didn't start: ${error instanceof Error ? error.message : String(error)}`, type: "error" }));
   }
-  whenPodmanAnswers(context, () => void startApps(context, handle));
+  // Before any work: what work cut short left can hold an app's port.
+  whenPodmanAnswers(context, () => void engine.clearLeftovers().catch(() => undefined).then(() => startApps(context, handle)));
 }
 
 /** Runs the running apps again if Mayfly updated since they last ran, then starts the stopped ones if the person wants. */
@@ -170,6 +171,7 @@ async function controllerPorts(context: api.ExtensionContext, { engine, keys, mo
         models: () => Promise.all(models.models().models.map((setting) => probe(setting, keys))),
         phoneHost: () => engine.phoneAccess(),
         phoneNetwork: () => phoneNetwork.status(),
+        strayVolumes: () => engine.strayVolumes(),
         },
         tell,
       ),

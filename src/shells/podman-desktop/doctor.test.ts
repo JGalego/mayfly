@@ -9,6 +9,7 @@ const ready: DoctorPorts = {
   models: async () => [{ id: "openai", model: "gpt-6.2-sol", list: async () => ["gpt-6.2-sol", "gpt-6.2-astra"] }],
   phoneHost: async () => null,
   phoneNetwork: async () => ({ state: "missing" }),
+  strayVolumes: async () => [],
 };
 
 const onPhone: DoctorPorts = {
@@ -22,6 +23,14 @@ function statuses({ ready }: Examination): string[] {
 }
 
 describe("the doctor", () => {
+  it("names Mayfly's volumes nothing of Mayfly's uses, last, and only when there are some", async () => {
+    const one = await examine({ ...ready, strayVolumes: async () => ["mayfly-notes-data"] });
+    const three = await examine({ ...ready, strayVolumes: async () => ["mayfly-notes-data", "mayfly-backup-0a1b2c3d", "mayfly-trial-1a2b3c4d-data"] });
+
+    assert.deepEqual(one.ready.at(-1), { name: "Leftovers", status: "warn", detail: "Remove `mayfly-notes-data` under Volumes unless you need its records" });
+    assert.equal(three.ready.at(-1)?.detail, "Remove `mayfly-notes-data` and 2 more under Volumes unless you need their records");
+  });
+
   it("passes everything when Mayfly is ready", async () => {
     const examination = await examine(ready);
 

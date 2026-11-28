@@ -1051,6 +1051,8 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       phoneHost = null;
     },
     phoneTrouble: () => trouble,
+    clearLeftovers: async () => {},
+    strayVolumes: async () => [],
     openDoor: async () => {},
     closeDoor: async () => {},
     offerPairing: async () => ({ code: "pairing-code", expires: 1234 }),

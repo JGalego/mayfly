@@ -26,3 +26,8 @@ export function dataVolumeName(appName: string): string {
 export function backupVolumeName(id: string): string {
   return `mayfly-backup-${id}`;
 }
+
+/** Whether a volume of Mayfly's holds records, an app's or a backup's, rather than settings Podman copied from a pod's ConfigMap. */
+export function holdsRecords(volume: string): boolean {
+  return /^mayfly-.+-data$/.test(volume) || volume.startsWith(backupVolumeName(""));
+}

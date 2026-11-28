@@ -23,6 +23,8 @@ export interface Deployer {
   stop(objects: readonly KubeObject[]): Promise<void>;
   /** Stops and removes the objects, with every volume their pods mount, data and all. */
   remove(objects: readonly KubeObject[]): Promise<void>;
+  /** Stops and removes a pod by its name, keeping its volumes. */
+  removePod(name: string): Promise<void>;
 }
 
 /** The volumes apps keep their records on, and their backups, by name. A volume that doesn't exist holds no records. */
@@ -60,6 +62,8 @@ export interface Observer {
   health(pods: readonly string[]): Promise<PodHealth[]>;
   /** The last lines a pod's container wrote, oldest first, each starting with its time. */
   logs(pod: string, container: string, lines: number): Promise<string[]>;
+  /** The names of Mayfly's pods and volumes, whoever they belong to. */
+  mayflyObjects(): Promise<{ readonly pods: readonly string[]; readonly volumes: readonly string[] }>;
 }
 
 /** A port on this computer that another program holds, so nothing of Mayfly's can listen on it. */
@@ -75,6 +79,8 @@ export class PortTaken extends Error {
 export interface IdentitySource {
   /** The pod that signs people in, to watch it like the apps. */
   readonly pod: string;
+  /** The volume it keeps its sessions on. */
+  readonly volume: string;
   /** The loopback port people sign in on, unless another program holds it. */
   readonly preferredPort: number;
   /** Brings the identity provider in line with the owner and apps in the state, signing people in on this port. Throws PortTaken when another program holds it. */
@@ -152,6 +158,8 @@ export interface Builder {
   trial(image: string, records: string | null): Promise<Trial>;
   /** Removes every image built for an app. Any version can be built again from its code. */
   forget(name: string): Promise<void>;
+  /** Removes what trials cut short left behind, copies of records among it. Only before any trial starts. */
+  forgetTrials(): Promise<void>;
 }
 
 export interface Ports {

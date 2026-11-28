@@ -1280,6 +1280,28 @@ describe("phone access", () => {
   });
 });
 
+describe("leftovers", () => {
+  it("removes pods of apps it doesn't have, which can hold an app's port, and trials, and keeps its own", async () => {
+    const { engine, pods, log } = setUp([reply("lunch")]);
+    await engine.create("split lunch bills");
+    for (const pod of ["mayfly-lunch", "mayfly-dex", "mayfly-renamed"]) pods.add(pod);
+
+    await engine.clearLeftovers();
+
+    assert.deepEqual([...pods], ["mayfly-lunch", "mayfly-dex"]);
+    assert.ok(log.includes("forget trials"));
+  });
+
+  it("names volumes of records no app, backup or sign-in uses, and not the settings Podman copies for a pod", async () => {
+    const { engine, volumes } = setUp([reply("lunch"), reply("lunch")], [keeps, keeps]);
+    await engine.create("split lunch bills");
+    await engine.change("lunch", "round to the cent");
+    for (const volume of ["mayfly-dex-data", "mayfly-renamed-data", "mayfly-backup-0a1b2c3d", "mayfly-lunch-proxy", "mayfly-dex-config"]) volumes.set(volume, "{}");
+
+    assert.deepEqual(await engine.strayVolumes(), ["mayfly-renamed-data", "mayfly-backup-0a1b2c3d"]);
+  });
+});
+
 describe("pairing a phone", () => {
   it("pairs the phone that brings the code, once, and lists it without what proves it", async () => {
     const { engine } = setUp([]);
@@ -1344,6 +1366,8 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
   };
   /** The records on each volume, as the app's export would give them. A claim makes its volume, with none. */
   const volumes = new Map<string, string>();
+  /** Pods Podman has that no deploy here made, as work cut short leaves. */
+  const pods = new Set<string>();
   const claimed = (objects: readonly KubeObject[]): string[] => objects.filter((o) => o.kind === "PersistentVolumeClaim").map((o) => o.metadata.name);
   const deployer: Deployer = {
     deploy: async (objects) => {
@@ -1360,6 +1384,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
       removed.push(objects);
       for (const volume of claimed(objects)) volumes.delete(volume);
     },
+    removePod: async (name) => void pods.delete(name),
   };
   /** Volumes, or the start of their names, whose next copy in fails after their records went, one each, as a copy cut short does. */
   const copyFailures: string[] = [];
@@ -1381,6 +1406,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
   const takenPorts = new Set<number>();
   const identity: IdentitySource = {
     pod: "mayfly-dex",
+    volume: "mayfly-dex-data",
     preferredPort: 5556,
     sync: async (next, port) => {
       if (takenPorts.has(port)) throw new PortTaken(port);
@@ -1410,6 +1436,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
     build: async (name, routes) => `localhost/mayfly-app-${name}:${createHash("sha256").update(routes).digest("hex").slice(0, 12)}`,
     trial: async (_image, records) => (triedOn.push(records), trials.shift() ?? passed),
     forget: async (name) => void forgotten.push(name),
+    forgetTrials: async () => void log.push("forget trials"),
   };
   const observer: Observer = {
     logs: async (pod, container) => (logged.length > 0 ? logged : [`2026-11-26T15:04:05Z ${pod} ${container}`]),
@@ -1421,6 +1448,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
           const image = deployed.findLast((objects) => objects.some((o) => o.kind === "Pod" && o.metadata.name === pod))?.find((o): o is Pod => o.kind === "Pod")?.spec.containers.find((c) => c.name === "app")?.image;
           return { pod, containers: [{ name: "app", state: "running", status: "Up", restarts: 0, image: image ?? "none" }] };
         }),
+    mayflyObjects: async () => ({ pods: [...pods], volumes: [...volumes.keys()] }),
   };
   // Attached files, kept by their hash.
   const kept = new Map<string, Uint8Array>();
@@ -1449,7 +1477,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
     },
   };
   const engine = createEngine({ store, deployer, observer, identity, models, builder, data, files, phoneNetwork });
-  return { engine, deployed, removed, synced, forgotten, served, tailscale, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes, copyFailures };
+  return { engine, deployed, removed, synced, forgotten, served, tailscale, pods, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes, copyFailures };
 }
 
 /** The cookie secret an app's proxy got, from the Secret among its objects. */

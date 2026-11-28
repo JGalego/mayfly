@@ -40,6 +40,8 @@ export interface DoctorPorts {
   /** The computer's name the phone opens apps on, or null while phone access is off. */
   readonly phoneHost: () => Promise<string | null>;
   readonly phoneNetwork: () => Promise<PhoneNetworkStatus>;
+  /** Mayfly's volumes that nothing of Mayfly's uses. */
+  readonly strayVolumes: () => Promise<readonly string[]>;
 }
 
 const NEEDED_PODMAN = 5;
@@ -79,6 +81,12 @@ export async function examine(ports: DoctorPorts, tell: (sofar: Examination) => 
     for (const name of [RUNTIME, SIGN_IN]) found({ name, status: "skip", detail: "Waits for Podman" });
   }
   if (host !== null) found(await checkPhone(host, ports));
+  // Said only when there are some.
+  const leftovers = podman.status === "pass" ? checkLeftovers(await ports.strayVolumes()) : undefined;
+  if (leftovers !== undefined) {
+    ready.push(leftovers);
+    tell(sofar());
+  }
   await modelsTried;
   return sofar();
 }
@@ -114,6 +122,13 @@ async function checkPhone(host: string, { phoneNetwork }: DoctorPorts): Promise<
   if (network.state !== "ready") return { name, status: "fail", detail: tailscaleProblem(network) };
   if (network.host !== host) return { name, status: "warn", detail: `Turn phone access off and on to use the new name ${network.host}` };
   return { name, status: "pass", detail: `Your phone opens apps at ${host}` };
+}
+
+function checkLeftovers(volumes: readonly string[]): Check | undefined {
+  const [first] = volumes;
+  if (first === undefined) return undefined;
+  const more = volumes.length === 1 ? "" : ` and ${volumes.length - 1} more`;
+  return { name: "Leftovers", status: "warn", detail: `Remove \`${first}\`${more} under Volumes unless you need ${volumes.length === 1 ? "its" : "their"} records` };
 }
 
 // The card says whether a key is saved, so this says only whether the model works.

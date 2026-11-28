@@ -223,6 +223,7 @@ function fakes(replies: string[], trials: Trial[]) {
     },
     trial: async (_image, data) => (triedOn.push(data), trials.shift() ?? { ok: false, problem: "no more trials" }),
     forget: async () => {},
+    forgetTrials: async () => {},
   };
   return { model, builder, conversations, built, triedOn };
 }
