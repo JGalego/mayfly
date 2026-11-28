@@ -60,8 +60,8 @@ export async function generateApp(
     if (tried.problem === null) break;
     current = tried.routes || current;
     watch({ kind: "failed", problem: tried.problem });
-    const edited = reply.includes("<<<<<<< SEARCH");
-    messages.push({ role: "assistant", content: reply }, { role: "user", content: repairFor(tried.problem, edited ? current : undefined) });
+    const edited = reply.includes("<<<<<<< SEARCH") ? { routes: current, applied: tried.routes !== "" } : undefined;
+    messages.push({ role: "assistant", content: reply }, { role: "user", content: repairFor(tried.problem, edited) });
   }
   return { name: name ?? unusedName(UNNAMED, taken), attempts };
 }

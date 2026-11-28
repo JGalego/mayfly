@@ -102,9 +102,13 @@ export function changeFor(app: { readonly name: string; readonly routes: string 
   ].join("\n");
 }
 
-/** Asks for a fix. After edits, the model sees the code they made, rather than working it out. */
-export function repairFor(problem: string, routes?: string): string {
-  const now = routes === undefined ? "" : `\n\nWith your edits, routes.ts is now:\n\n\`\`\`ts\n${routes}\`\`\``;
+/**
+ * Asks for a fix. After edits, the model sees the code there is now, rather than working it out: the code they made, or when
+ * one didn't apply, the code as it was, since then none did.
+ */
+export function repairFor(problem: string, edited?: { readonly routes: string; readonly applied: boolean }): string {
+  const said = edited?.applied === true ? "With your edits, routes.ts is now:" : "None of your edits were applied, so routes.ts is still:";
+  const now = edited === undefined ? "" : `\n\n${said}\n\n\`\`\`ts\n${edited.routes}\`\`\``;
   return `That did not work:\n\n${problem}${now}\n\nFix it and reply in the same format.`;
 }
 

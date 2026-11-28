@@ -96,7 +96,17 @@ describe("generateApp", () => {
 
     const repair = String(conversations[1]?.messages[2]?.content ?? "");
     assert.match(repair, /edit 1 are not in routes\.ts/);
-    assert.match(repair, /const a = 1;/);
+    assert.match(repair, /None of your edits were applied, so routes\.ts is still:\n\n```ts\nconst a = 1;/);
+  });
+
+  it("shows the model the code its edits made when they applied and the trial failed", async () => {
+    const edits = "name: notes\n<<<<<<< SEARCH\nconst a = 1;\n=======\nconst a = 2;\n>>>>>>> REPLACE";
+    const { model, builder, conversations } = fakes([edits, good], [{ ok: false, problem: "boom at start" }, passed]);
+    const app = { name: "notes", routes: "const a = 1;\n", keepsData: false };
+
+    await generateApp({ change: "make it two", app }, { model, builder });
+
+    assert.match(String(conversations[1]?.messages[2]?.content ?? ""), /With your edits, routes\.ts is now:\n\n```ts\nconst a = 2;/);
   });
 
   it("sends a failed trial's problem back to the model and tries again", async () => {
