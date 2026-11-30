@@ -2721,13 +2721,27 @@ dialog .version-id {
     left: 0;
     width: 15rem;
     padding-top: 3.25rem;
-    box-shadow: 4px 0 24px light-dark(#0002, #0008);
+    /* Closed, it casts no shadow on the page's edge, and its buttons are out of reach of the keyboard once it has slid away. */
+    visibility: hidden;
     transform: translateX(-100%);
-    transition: transform 0.15s ease-out;
+    transition: transform 0.15s ease-out, visibility 0s 0.15s;
   }
 
   body.sidebar-open #sidebar {
+    visibility: visible;
+    box-shadow: 4px 0 24px light-dark(#0002, #0008);
     transform: none;
+    transition: transform 0.15s ease-out;
+  }
+
+  /* An app's popovers open as a sheet along the bottom, where a thumb reaches them, and never past the screen's edge. */
+  .app-actions .popover {
+    position: fixed;
+    inset: auto 0.75rem 0.75rem;
+    width: auto;
+    min-width: 0;
+    max-height: 75vh;
+    overflow-y: auto;
   }
 
   .page-header {
@@ -2735,9 +2749,29 @@ dialog .version-id {
   }
 }
 
-/* A phone: one example to a row. */
+/* A phone: one example to a row, and an app's actions in one, the ones beside Open app by their icons alone. */
 @media (max-width: 480px) {
   #examples {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-actions {
+    flex-wrap: nowrap;
+  }
+
+  .app-actions .action-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* On a touch screen, an app's address for the phone is where the person already is. */
+@media (pointer: coarse) {
+  #phone-anchor {
+    display: none;
   }
 }
