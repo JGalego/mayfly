@@ -2669,11 +2669,12 @@ dialog .version-id {
 /* Below 720px the sidebar is a drawer over the page, opened from the menu button at the top left. */
 @media (max-width: 720px) {
   body {
+    /* At least 0 wide, so a wide child scrolls in its own place and doesn't widen the page past the window. */
     grid-template:
       "main" 1fr
       "banner" auto
       "status" auto
-      / 1fr;
+      / minmax(0, 1fr);
   }
 
   #show-sidebar {
@@ -2704,5 +2705,12 @@ dialog .version-id {
 
   .page-header {
     padding-left: 3rem;
+  }
+}
+
+/* A phone: one example to a row. */
+@media (max-width: 480px) {
+  #examples {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
