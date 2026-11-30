@@ -246,14 +246,19 @@ describe("the phone page's server", () => {
     assert.deepEqual(paired, ["iPhone with the recovery code"]);
   });
 
-  it("serves the owner's page under /owner/, where there is one", async () => {
-    const { url } = await serve();
-    const { url: plain } = await serve({}, { ownerPage: false });
+  it("serves the owner's page at its address on a Pond, where the first release's links to /owner/ still find it", async () => {
+    const { url } = await serve({}, { ownerPage: true });
+    const { url: computer } = await serve();
+    const movedTo = async (path: string) => {
+      const response = await fetch(`${url}${path}`, { redirect: "manual" });
+      return [response.status, response.headers.get("location")];
+    };
 
-    assert.equal(await (await fetch(`${url}/owner/`)).text(), "<!doctype html><title>Owner</title>");
-    assert.equal((await fetch(`${url}/owner`, { redirect: "manual" })).headers.get("location"), "/owner/");
-    assert.equal((await fetch(`${url}/owner/missing.js`)).status, 404);
-    assert.equal((await fetch(`${plain}/owner/`)).status, 404);
+    assert.equal(await (await fetch(`${url}/`)).text(), "<!doctype html>");
+    assert.deepEqual(await movedTo("/owner/"), [301, "/"]);
+    assert.deepEqual(await movedTo("/owner"), [301, "/"]);
+    assert.deepEqual(await movedTo("/owner/owner.js"), [301, "/owner.js"]);
+    assert.equal((await fetch(`${computer}/owner/`)).status, 404);
   });
 
   it("listens on the next port down when the first is taken", async () => {
@@ -280,8 +285,8 @@ describe("the phone page's files", () => {
   });
 });
 
-/** The server's ports. A computer serves no owner's page: the owner has Mayfly's tab. */
-function ports(overrides: Partial<PhoneServerPorts> = {}, { ownerPage = true } = {}) {
+/** The server's ports. A computer serves the phone page: the owner has Mayfly's tab. */
+function ports(overrides: Partial<PhoneServerPorts> = {}, { ownerPage = false } = {}) {
   const pages = openPages();
   const handled: unknown[] = [];
   const paired: string[] = [];
@@ -305,7 +310,7 @@ function ports(overrides: Partial<PhoneServerPorts> = {}, { ownerPage = true } =
       },
     },
     file: async (name) => (name === "index.html" ? { type: "text/html; charset=utf-8", body: new TextEncoder().encode("<!doctype html>") } : undefined),
-    ...(ownerPage ? { ownerFile: async (name: string) => (name === "index.html" ? { type: "text/html; charset=utf-8", body: new TextEncoder().encode("<!doctype html><title>Owner</title>") } : undefined) } : {}),
+    ...(ownerPage ? { ownerPage: true as const } : {}),
     ...overrides,
   };
   return { ports, pages, handled, paired };

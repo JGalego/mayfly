@@ -29,6 +29,8 @@ import { secretsFile, type SecretsFile } from "./secrets.ts";
 const NETWORK_MS = 15_000;
 // A Pond keeps these on: its page is the owner's only way in, and its apps run whether anyone is looking.
 const KEPT_ON: ReadonlySet<FromUi["type"]> = new Set(["phone", "phone-creation", "autostart"]);
+// The page at the Pond's address is the owner's, so every device that opens it is the owner's.
+const OWNERS_ONLY = "A Pond pairs only devices of yours";
 
 /** Where the bundle's own files are: the pages, the logo and the icon. */
 export interface Media {
@@ -64,14 +66,11 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
           pages,
           phones: {
             pair: async (code, name) => paired(await engine.pair(code, name)),
-            device: async (token) => {
-              const device = await engine.pairedPhone(token);
-              return device === null ? null : device.owner === true ? "owner" : "phone";
-            },
+            device: async (token) => ((await engine.pairedPhone(token))?.owner === true ? "owner" : null),
             recover: async (code, name) => paired(await engine.recover(code, name)),
           },
-          file: pageFiles(join(folder, "phone")),
-          ownerFile: pageFiles(join(folder, "owner")),
+          file: pageFiles(join(folder, "owner")),
+          ownerPage: true,
         },
         candidates,
       );
@@ -80,10 +79,11 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
     network: { serve: (port, to) => engine.openDoor(port, to), stop: (port) => engine.closeDoor(port) },
   });
   const controller = createController(await controllerPorts({ engine, secrets, settings, phoneNetwork, page, tell: () => server }, pages.post, folder));
-  // Owner's devices and phones alike: who asked only decides whether a new app opens in Mayfly's tab, which a Pond hasn't.
+  // Every device is the owner's: who asked only decides whether a new app opens in Mayfly's tab, which a Pond hasn't.
   const handle = (message: unknown): Promise<void> => {
-    const type = (message as { type?: unknown } | null)?.type;
+    const { type, owner } = (message ?? {}) as { type?: unknown; owner?: unknown };
     if (typeof type === "string" && KEPT_ON.has(type as FromUi["type"])) return pages.post({ type: "error", text: "A Pond keeps this on" });
+    if (type === "pair-phone" && owner !== true) return pages.post({ type: "error", text: OWNERS_ONLY });
     return controller(message, "phone");
   };
   // Settings lists the device at once, and stops showing the code it spent.
@@ -98,11 +98,12 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
       const host = await online.now();
       if (typeof host !== "string") return host;
       const { code, expires } = await engine.offerPairing(true);
-      return { url: `${phonePageUrl(host)}owner/#pair=${code}`, expires };
+      return { url: `${phonePageUrl(host)}#pair=${code}`, expires };
     },
     recoveryWorks: (code) => engine.recoveryWorks(code),
     ownerPaired: async () => (await engine.phones()).some((device) => device.owner === true),
   });
+  await forgetPhonesForMakingApps(engine);
   await engine.clearLeftovers().catch(() => undefined);
   await runAgainIfUpdated(join(data, "apps-ran-with.json"), version, controller);
   await controller({ type: "start-stopped" });
@@ -113,6 +114,11 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
       await page.close();
     },
   };
+}
+
+/** Forgets the phones paired for making apps alone, as the Pond's first release paired them: its page is now the owner's, and theirs is gone. */
+async function forgetPhonesForMakingApps(engine: Engine): Promise<void> {
+  for (const phone of await engine.phones()) if (phone.owner !== true) await engine.forgetPhone(phone.id);
 }
 
 /** Puts the apps and the owner's page on the tailnet as soon as Tailscale can serve them, and keeps looking until it can. */

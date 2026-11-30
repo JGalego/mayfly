@@ -38,7 +38,7 @@ export async function startBridge(): Promise<void> {
     try {
       await pair(code, ports);
     } catch {
-      return unpaired("Show a new code in Settings and scan it again");
+      return unpaired("That code has expired so pair it again from Settings");
     }
     justPaired = true;
   }

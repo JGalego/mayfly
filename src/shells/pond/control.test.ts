@@ -11,7 +11,7 @@ after(() => Promise.all(controls.map((control) => control.close())));
 
 const PORTS: ControlPorts = {
   healthy: async () => true,
-  ownerPairing: async () => ({ url: "https://pond.tail1a2b.ts.net:38099/owner/#pair=code", expires: 1234 }),
+  ownerPairing: async () => ({ url: "https://pond.tail1a2b.ts.net:38099/#pair=code", expires: 1234 }),
   recoveryWorks: async (code) => code === "RECOV-ERYCO",
   ownerPaired: async () => false,
 };
@@ -47,7 +47,7 @@ describe("Mayfly's control socket on a Pond", () => {
     const ready = await start();
     const notYet = await start({ ownerPairing: async () => ({ problem: "Turn on HTTPS in Tailscale's DNS settings" }) });
 
-    assert.deepEqual(await ask(ready, "POST", "/owner-pairing"), { status: 200, body: { url: "https://pond.tail1a2b.ts.net:38099/owner/#pair=code", expires: 1234 } });
+    assert.deepEqual(await ask(ready, "POST", "/owner-pairing"), { status: 200, body: { url: "https://pond.tail1a2b.ts.net:38099/#pair=code", expires: 1234 } });
     assert.deepEqual(await ask(notYet, "POST", "/owner-pairing"), { status: 409, body: { problem: "Turn on HTTPS in Tailscale's DNS settings" } });
   });
 

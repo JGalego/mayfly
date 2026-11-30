@@ -18,6 +18,16 @@ describe("the owner's page", () => {
     assert.match(page, /href="owner.css"/);
   });
 
+  it("goes on a phone's Home Screen as Mayfly, with its icon, opening at the Pond's address", async () => {
+    const page = ownerIndex(tab, unpaired);
+    const manifest = JSON.parse(await readFile(new URL("manifest.webmanifest", import.meta.url), "utf8")) as { name: string; start_url: string; display: string };
+
+    assert.match(page, /manifest-src 'self';/);
+    assert.match(page, /<link rel="manifest" href="manifest.webmanifest">/);
+    assert.match(page, /<link rel="apple-touch-icon" href="icon.png">/);
+    assert.deepEqual([manifest.name, manifest.start_url, manifest.display], ["Mayfly", "/", "standalone"]);
+  });
+
   it("has a way to pair the device, before what shows while it loads", () => {
     const page = ownerIndex(tab, unpaired);
 

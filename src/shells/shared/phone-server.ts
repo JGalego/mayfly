@@ -48,10 +48,10 @@ export interface PhoneServerPorts {
     /** Pairs an owner's device with the recovery code, and returns its token. Throws when the code doesn't work. */
     recover?(code: string, name: string): Promise<string>;
   };
-  /** One of the phone page's files, by name. */
+  /** One of the page's files, by name: the phone page's, or on a Pond, the owner's. */
   readonly file: (name: string) => Promise<PageFile | undefined>;
-  /** One of the owner's page's files, by name, where the owner has no screen but their devices. */
-  readonly ownerFile?: (name: string) => Promise<PageFile | undefined>;
+  /** The page is the owner's, as on a Pond, where the owner has no screen but their devices, each of them the owner's. */
+  readonly ownerPage?: true;
 }
 
 // The page's own kinds of file, and nothing else, such as its sources.
@@ -134,8 +134,8 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
     return end(response, 405);
   }
   if (request.method !== "GET") return end(response, 405);
-  if (ports.ownerFile !== undefined && path === "/owner") return void response.writeHead(301, { location: "/owner/" }).end();
-  if (ports.ownerFile !== undefined && path.startsWith("/owner/")) return serveFile(path.slice("/owner".length), response, ports.ownerFile);
+  // A Pond's first release served the owner's page at /owner/: its pairing links and Home Screen icons find it here, with their codes.
+  if (ports.ownerPage && (path === "/owner" || path.startsWith("/owner/"))) return void response.writeHead(301, { location: path.slice("/owner".length) || "/" }).end();
   return serveFile(path, response, ports.file);
 }
 

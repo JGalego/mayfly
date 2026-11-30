@@ -484,8 +484,8 @@ async function offerPairing(session: Session, owner: boolean): Promise<void> {
   // On a computer, the owner has Mayfly's tab, and a paired device is a phone.
   if (owner && session.place !== "pond") return void (await session.post({ type: "error", text: "Pair an owner's device on a Pond" }));
   const { code, expires } = await session.engine.offerPairing(owner);
-  // In the fragment, which browsers never send, so the code reaches only the page.
-  await session.post({ type: "pairing", url: `${phonePageUrl(host)}${owner ? "owner/" : ""}#pair=${code}`, expires });
+  // In the fragment, which browsers never send, so the code reaches only the page: on a Pond, the owner's.
+  await session.post({ type: "pairing", url: `${phonePageUrl(host)}#pair=${code}`, expires });
 }
 
 // The code goes to the device that asked, never to every page: whoever has it can pair a device of the owner's.

@@ -464,7 +464,7 @@ describe("the Mayfly panel's controller", () => {
 
       await handle({ type: "pair-phone", owner: true });
 
-      assert.deepEqual(posted.at(-1), { type: "pairing", url: "https://mayfly.tail1a2b.ts.net:38099/owner/#pair=pairing-code", expires: 1234 });
+      assert.deepEqual(posted.at(-1), { type: "pairing", url: "https://mayfly.tail1a2b.ts.net:38099/#pair=pairing-code", expires: 1234 });
     });
 
     it("pairs no owner's device on a computer, where the owner has Mayfly's tab", async () => {

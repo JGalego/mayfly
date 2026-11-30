@@ -133,6 +133,8 @@ let phoneSwitching = false;
 /** How many phones were paired at the last state, so the pairing code goes once another pairs. */
 let pairedBefore = 0;
 let pairingTimer: ReturnType<typeof setTimeout> | undefined;
+/** The pairing link shown now, for a device that can share to send to another. */
+let pairingUrl: string | undefined;
 /** The phone address the QR code shows, so it's drawn again only when that changes. */
 let phoneUrlShown: string | undefined;
 
@@ -263,6 +265,10 @@ element<HTMLInputElement>("phone-creation").addEventListener("change", (event) =
 });
 element("pair-phone").addEventListener("click", () => post({ type: "pair-phone" }));
 element("pair-owner").addEventListener("click", () => post({ type: "pair-phone", owner: true }));
+// To a device that can't scan this one's screen, such as a laptop paired from a phone.
+element("send-pairing").addEventListener("click", () => {
+  if (pairingUrl !== undefined) navigator.share({ title: "Pair with Mayfly", url: pairingUrl }).catch(() => undefined);
+});
 setUpRecovery(post);
 element<HTMLInputElement>("phone-access").addEventListener("change", (event) => {
   phoneSwitching = true;
@@ -809,15 +815,21 @@ function pairedPhone({ id, name, pairedAt, owner }: PhoneView): HTMLLIElement {
   return h("li", "phone-card", icon(owner === true ? "key" : "phone"), facts, focusKeys(forget, `phone:${id}`));
 }
 
-/** The pairing code, as a QR code for the phone's camera, until it expires. Never as text: it works once, for whoever has it. */
+/**
+ * The pairing code, as a QR code for the device's camera, until it expires. Never shown as text: it works once, for whoever has it.
+ * Where the browser can share, the owner may send the link to the device instead, as they would a file.
+ */
 function showPairing({ url, expires }: { readonly url: string; readonly expires: number }): void {
-  element("pairing-qr").replaceChildren(qrCode(url, "QR code to pair a phone"));
+  pairingUrl = url;
+  element("pairing-qr").replaceChildren(qrCode(url, "QR code to pair a device"));
+  element("send-pairing").hidden = typeof navigator.share !== "function";
   element("pairing").hidden = false;
   clearTimeout(pairingTimer);
   pairingTimer = setTimeout(hidePairing, Math.max(0, expires - Date.now()));
 }
 
 function hidePairing(): void {
+  pairingUrl = undefined;
   element("pairing").hidden = true;
   element("pairing-qr").replaceChildren();
 }
