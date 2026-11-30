@@ -14,15 +14,15 @@ import { podmanData } from "../../adapters/podman/podman-data.ts";
 import { tailscaleNetwork } from "../../adapters/tailscale/tailscale.ts";
 import { createEngine, type Engine } from "../../engine/engine.ts";
 import type { ModelProvider, PhoneNetwork } from "../../engine/ports.ts";
-import { createController, type ControllerPorts } from "./controller.ts";
-import { examine, type ModelProbe } from "./doctor.ts";
-import type { MailAccount } from "./mail-account.ts";
-import { LOGO } from "./mail-html.ts";
-import type { ModelPorts } from "./model-settings.ts";
-import { openPages } from "./pages.ts";
-import { phoneCreation, type PhoneCreation } from "./phone-creation.ts";
-import { pageFiles, startPhoneServer } from "./phone-server.ts";
-import { endpointOf, FIRST_MODELS, isProvider, labelOf, modelFor, nameOf, providerOf, type Models, type ModelSetting } from "./settings.ts";
+import { createController, type ControllerPorts } from "../shared/controller.ts";
+import { examine, type ModelProbe } from "../shared/doctor.ts";
+import type { MailAccount } from "../shared/mail-account.ts";
+import { LOGO } from "../shared/mail-html.ts";
+import type { ModelPorts } from "../shared/model-settings.ts";
+import { openPages } from "../shared/pages.ts";
+import { phoneCreation, type PhoneCreation } from "../shared/phone-creation.ts";
+import { pageFiles, startPhoneServer } from "../shared/phone-server.ts";
+import { endpointOf, FIRST_MODELS, isProvider, labelOf, modelFor, nameOf, providerOf, type Models, type ModelSetting } from "../shared/settings.ts";
 
 // The published, signed runtime this version builds apps on: a list of its amd64 and arm64 images, from which Podman
 // pulls the machine's own. The README shows how to verify it.

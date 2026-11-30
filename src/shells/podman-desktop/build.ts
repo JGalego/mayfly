@@ -5,6 +5,8 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promi
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+// The pages both shells serve.
+const shared = fileURLToPath(new URL("../shared/", import.meta.url));
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const out = `${root}extension/`;
 
@@ -24,7 +26,7 @@ const extension = await build({
 });
 
 const page = await build({
-  entryPoints: [`${here}ui/ui.ts`],
+  entryPoints: [`${shared}ui/ui.ts`],
   outfile: `${out}media/ui.js`,
   bundle: true,
   platform: "browser",
@@ -35,7 +37,7 @@ const page = await build({
 
 // The phone's page, which the extension serves on loopback: its own folder, with the tab's styles and the Mayfly icon.
 const phone = await build({
-  entryPoints: { phone: `${here}phone/phone.ts`, sw: `${here}phone/sw.ts` },
+  entryPoints: { phone: `${shared}phone/phone.ts`, sw: `${shared}phone/sw.ts` },
   outdir: `${out}media/phone`,
   bundle: true,
   platform: "browser",
@@ -45,10 +47,10 @@ const phone = await build({
 });
 
 await mkdir(`${out}media`, { recursive: true });
-for (const file of ["index.html", "ui.css"]) await copyFile(`${here}ui/${file}`, `${out}media/${file}`);
+for (const file of ["index.html", "ui.css"]) await copyFile(`${shared}ui/${file}`, `${out}media/${file}`);
 await copyFile(`${root}assets/logo.svg`, `${out}media/logo.svg`);
-for (const file of ["index.html", "phone.css", "manifest.webmanifest"]) await copyFile(`${here}phone/${file}`, `${out}media/phone/${file}`);
-await copyFile(`${here}ui/ui.css`, `${out}media/phone/ui.css`);
+for (const file of ["index.html", "phone.css", "manifest.webmanifest"]) await copyFile(`${shared}phone/${file}`, `${out}media/phone/${file}`);
+await copyFile(`${shared}ui/ui.css`, `${out}media/phone/ui.css`);
 await copyFile(`${root}assets/logo.svg`, `${out}media/phone/logo.svg`);
 await copyFile(`${out}icon.png`, `${out}media/phone/icon.png`);
 await copyFile(`${root}LICENSE`, `${out}dist/LICENSE`);
