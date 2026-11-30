@@ -29,21 +29,29 @@ export interface PhoneCreation {
 
 export function phoneCreation({ startServer, network }: PhoneCreationPorts): PhoneCreation {
   let server: PhoneServer | undefined;
+  let starting: Promise<void> | undefined;
+  const serve = async (): Promise<void> => {
+    if (server !== undefined) return;
+    const started = await startServer(PAGE_PORTS);
+    try {
+      await network.serve(PHONE_SIDE, started.port);
+    } catch (error) {
+      await started.close();
+      throw error;
+    }
+    server = started;
+  };
   const close = async (): Promise<void> => {
     await server?.close();
     server = undefined;
   };
   return {
-    async start() {
-      if (server !== undefined) return;
-      const started = await startServer(PAGE_PORTS);
-      try {
-        await network.serve(PHONE_SIDE, started.port);
-      } catch (error) {
-        await started.close();
-        throw error;
-      }
-      server = started;
+    // Whoever asks while it starts waits for the same start, so one page is served however many ask at once.
+    start() {
+      starting ??= serve().finally(() => {
+        starting = undefined;
+      });
+      return starting;
     },
     // Closed first, so a network that won't let go still leaves nothing answering.
     async stop() {

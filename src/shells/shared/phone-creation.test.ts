@@ -22,6 +22,15 @@ describe("making apps from the phone", () => {
     assert.equal(started.length, 1);
   });
 
+  it("serves one page when asked to start several times at once", async () => {
+    const { creation, started, served } = setUp();
+
+    await Promise.all([creation.start(), creation.start(), creation.start()]);
+
+    assert.equal(started.length, 1);
+    assert.equal(served.length, 1);
+  });
+
   it("stops serving the page even when the private network won't let it go", async () => {
     const { creation, closed } = setUp(18099, undefined, new Error("Tailscale could not stop serving port 38099"));
     await creation.start();

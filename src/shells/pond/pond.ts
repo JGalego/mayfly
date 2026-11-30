@@ -116,7 +116,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
 
 /** Puts the apps and the owner's page on the tailnet as soon as Tailscale can serve them, and keeps looking until it can. */
 function keepOnline(engine: Engine, network: PhoneNetwork, page: { start(): Promise<void> }): { now(): Promise<string | { readonly problem: string }>; stop(): void } {
-  const now = async (): Promise<string | { readonly problem: string }> => {
+  const tryNow = async (): Promise<string | { readonly problem: string }> => {
     try {
       const host = (await engine.phoneAccess()) ?? (await turnOn(engine, network));
       if (typeof host !== "string") return host;
@@ -125,6 +125,14 @@ function keepOnline(engine: Engine, network: PhoneNetwork, page: { start(): Prom
     } catch (error) {
       return { problem: error instanceof Error ? error.message : String(error) };
     }
+  };
+  // The timer and setup may ask at once: they share one try.
+  let trying: ReturnType<typeof tryNow> | undefined;
+  const now = (): ReturnType<typeof tryNow> => {
+    trying ??= tryNow().finally(() => {
+      trying = undefined;
+    });
+    return trying;
   };
   void now();
   const timer = setInterval(() => void now(), NETWORK_MS);
