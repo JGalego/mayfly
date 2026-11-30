@@ -2,7 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join } from "node:path";
-import type { FromUi, ToUi } from "./messages.ts";
+import type { ForAsker, FromUi, ToUi } from "./messages.ts";
+import { forOwner } from "./owner-page.ts";
 import type { Pages } from "./pages.ts";
 import { forPhone, phoneMayAsk } from "./phone-page.ts";
 
@@ -21,8 +22,14 @@ const SECURITY_HEADERS = {
   "cross-origin-resource-policy": "same-origin",
 };
 
-// Whether what's said comes of a phone's request. Notices and errors of the computer's can name people and the mail account.
-const fromPhone = new AsyncLocalStorage<true>();
+/** What a paired device may do: all the owner may, or only what a phone may. */
+export type Device = "owner" | "phone";
+
+/** The device whose request is being handled. Notices and errors of the computer's, or an owner's, can name people and the mail account. */
+interface Asker {
+  readonly token: string;
+  readonly device: Device;
+}
 
 export interface PageFile {
   readonly type: string;
@@ -36,10 +43,15 @@ export interface PhoneServerPorts {
   readonly phones: {
     /** Pairs the phone that brought the code, and returns the token it keeps. Throws when the code doesn't work. */
     pair(code: string, name: string): Promise<string>;
-    paired(token: string): Promise<boolean>;
+    /** What the device with this token may do, or null for none, as when it's forgotten. */
+    device(token: string): Promise<Device | null>;
+    /** Pairs an owner's device with the recovery code, and returns its token. Throws when the code doesn't work. */
+    recover?(code: string, name: string): Promise<string>;
   };
   /** One of the phone page's files, by name. */
   readonly file: (name: string) => Promise<PageFile | undefined>;
+  /** One of the owner's page's files, by name, where the owner has no screen but their devices. */
+  readonly ownerFile?: (name: string) => Promise<PageFile | undefined>;
 }
 
 // The page's own kinds of file, and nothing else, such as its sources.
@@ -67,6 +79,8 @@ export function pageFiles(folder: string): PhoneServerPorts["file"] {
 
 export interface PhoneServer {
   readonly port: number;
+  /** Tells the device whose request is being handled something for it alone. Says whether there was one to tell. */
+  tell(message: ForAsker): boolean;
   close(): Promise<void>;
 }
 
@@ -76,13 +90,20 @@ export interface PhoneServer {
  */
 export async function startPhoneServer(ports: PhoneServerPorts, candidates: readonly number[]): Promise<PhoneServer> {
   const streams = new Map<string, ServerResponse[]>();
+  const asking = new AsyncLocalStorage<Asker>();
   const server = createServer((request, response) => {
-    answer(request, response, ports, streams).catch(() => end(response, 500));
+    answer(request, response, ports, { streams, asking }).catch(() => end(response, 500));
   });
   server.maxConnections = MAX_CONNECTIONS;
   const port = await listenOnFirstFree(server, candidates);
   return {
     port,
+    tell(message) {
+      const asker = asking.getStore();
+      if (asker === undefined) return false;
+      for (const response of streams.get(asker.token) ?? []) if (!response.writableEnded) response.write(`${JSON.stringify(message)}\n`);
+      return true;
+    },
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve());
@@ -92,35 +113,46 @@ export async function startPhoneServer(ports: PhoneServerPorts, candidates: read
   };
 }
 
-async function answer(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, streams: Map<string, ServerResponse[]>): Promise<void> {
+interface Listening {
+  /** Each device's open event streams, by its token. */
+  readonly streams: Map<string, ServerResponse[]>;
+  readonly asking: AsyncLocalStorage<Asker>;
+}
+
+async function answer(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, listening: Listening): Promise<void> {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
   const path = new URL(request.url ?? "/", "http://phone").pathname;
   const route = `${request.method} ${path}`;
-  if (route === "POST /pair") return pair(request, response, ports);
+  if (route === "POST /pair") return pair(request, response, ports.phones.pair);
+  if (route === "POST /recover" && ports.phones.recover !== undefined) return pair(request, response, ports.phones.recover);
   if (path === "/events" || path === "/messages") {
     const token = bearerToken(request);
-    if (token === undefined || !(await ports.phones.paired(token))) return end(response, 401);
-    if (route === "GET /events") return stream(token, response, ports, streams);
-    if (route === "POST /messages") return take(request, response, ports);
+    const device = token === undefined ? null : await ports.phones.device(token);
+    if (token === undefined || device === null) return end(response, 401);
+    if (route === "GET /events") return stream({ token, device }, response, ports, listening);
+    if (route === "POST /messages") return take({ token, device }, request, response, ports, listening.asking);
     return end(response, 405);
   }
-  if (request.method === "GET") return serveFile(path, response, ports);
-  return end(response, 405);
+  if (request.method !== "GET") return end(response, 405);
+  if (ports.ownerFile !== undefined && path === "/owner") return void response.writeHead(301, { location: "/owner/" }).end();
+  if (ports.ownerFile !== undefined && path.startsWith("/owner/")) return serveFile(path.slice("/owner".length), response, ports.ownerFile);
+  return serveFile(path, response, ports.file);
 }
 
-async function pair(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts): Promise<void> {
+/** Trades a code for a new device's token: a pairing code, or the recovery code. */
+async function pair(request: IncomingMessage, response: ServerResponse, trade: (code: string, name: string) => Promise<string>): Promise<void> {
   const { code } = ((await bodyOf(request, MAX_PAIRING, response)) ?? {}) as { code?: unknown };
   if (typeof code !== "string") return end(response, 400);
   try {
-    json(response, 200, { token: await ports.phones.pair(code, phoneName(request.headers["user-agent"] ?? "")) });
+    json(response, 200, { token: await trade(code, phoneName(request.headers["user-agent"] ?? "")) });
   } catch {
     // Nothing more: the phone asks for a new code, and an error's text is the computer's business.
     end(response, 403);
   }
 }
 
-// Each phone has its own stream, so the controller's one broadcast reaches it as it reaches Mayfly's tab.
-async function stream(token: string, response: ServerResponse, ports: PhoneServerPorts, streams: Map<string, ServerResponse[]>): Promise<void> {
+// Each device has its own stream, so the controller's one broadcast reaches it as it reaches Mayfly's tab.
+async function stream({ token, device }: Asker, response: ServerResponse, ports: PhoneServerPorts, { streams, asking }: Listening): Promise<void> {
   response.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
   const open = [...(streams.get(token) ?? []), response];
   for (const oldest of open.splice(0, open.length - MAX_STREAMS)) oldest.end();
@@ -128,12 +160,12 @@ async function stream(token: string, response: ServerResponse, ports: PhoneServe
   // One message after another, as a state waits to check the phone and what follows it mustn't overtake it.
   let last = Promise.resolve();
   const close = ports.pages.open((message) => {
-    if ((message.type === "notice" || message.type === "error") && fromPhone.getStore() !== true) return last;
+    if (device === "phone" && (message.type === "notice" || message.type === "error") && asking.getStore()?.device !== "phone") return last;
     last = last
       .then(async () => {
         // The controller shows the state after every change, forgetting a phone included, so this is where a forgotten phone stops.
-        if (message.type === "state" && !(await ports.phones.paired(token))) return void response.end();
-        write(response, message);
+        if (message.type === "state" && (await ports.phones.device(token)) === null) return void response.end();
+        write(response, device === "owner" ? forOwner(message) : forPhone(message));
       })
       // A phone that can't be checked hears no more, and the phone connects again. What follows for the others carries on.
       .catch(() => void response.end());
@@ -149,27 +181,26 @@ async function stream(token: string, response: ServerResponse, ports: PhoneServe
   await ports.handle({ type: "ready" });
 }
 
-function write(response: ServerResponse, message: ToUi): void {
-  const heard = forPhone(message);
+function write(response: ServerResponse, heard: ToUi | object | null): void {
   if (heard !== null && !response.writableEnded) response.write(`${JSON.stringify(heard)}\n`);
 }
 
-async function take(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts): Promise<void> {
+async function take(asker: Asker, request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, asking: AsyncLocalStorage<Asker>): Promise<void> {
   const message = await bodyOf(request, MAX_MESSAGE, response);
   if (message === undefined) return;
   if (!isMessage(message)) return end(response, 400);
-  if (!phoneMayAsk(message)) return end(response, 403);
+  if (asker.device === "phone" && !phoneMayAsk(message)) return end(response, 403);
   end(response, 202);
-  // The work can take minutes: the phone follows it on its event stream.
-  void fromPhone.run(true, () => ports.handle(message));
+  // The work can take minutes: the device follows it on its event stream.
+  void asking.run(asker, () => ports.handle(message));
 }
 
-async function serveFile(path: string, response: ServerResponse, ports: PhoneServerPorts): Promise<void> {
+async function serveFile(path: string, response: ServerResponse, file: PhoneServerPorts["file"]): Promise<void> {
   const name = path === "/" ? "index.html" : path.slice(1);
   // A plain file name, never a path out of the page's folder.
-  const file = /^\w[\w.-]*$/.test(name) ? await ports.file(name) : undefined;
-  if (file === undefined) return end(response, 404);
-  response.writeHead(200, { "content-type": file.type, "cache-control": "no-cache" }).end(file.body);
+  const found = /^\w[\w.-]*$/.test(name) ? await file(name) : undefined;
+  if (found === undefined) return end(response, 404);
+  response.writeHead(200, { "content-type": found.type, "cache-control": "no-cache" }).end(found.body);
 }
 
 function bearerToken(request: IncomingMessage): string | undefined {

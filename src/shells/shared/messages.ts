@@ -110,6 +110,9 @@ export type FromUi =
   | { readonly type: "export-data"; readonly app: string }
   | { readonly type: "save"; readonly app: string; readonly from: string; readonly routes: string; readonly message: string };
 
+/** What only the device that asked hears, where the page runs in a browser: an address to open, text for its clipboard, or a file to save. */
+export type ForAsker = { readonly type: "open-url"; readonly url: string } | { readonly type: "copy-text"; readonly text: string } | { readonly type: "download"; readonly name: string; readonly contents: string };
+
 /** What the extension tells the page. Never a secret, but for a password the person asks to see. */
 export type ToUi =
   | {

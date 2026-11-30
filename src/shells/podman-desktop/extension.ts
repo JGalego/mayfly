@@ -63,7 +63,8 @@ export async function activate(context: api.ExtensionContext): Promise<void> {
               void handle({ type: "ready" });
               return token;
             },
-            paired: async (token) => (await engine.pairedPhone(token)) !== null,
+            // A phone, whatever it was paired as: on the computer, the owner has Mayfly's tab.
+            device: async (token) => ((await engine.pairedPhone(token)) === null ? null : "phone"),
           },
           file: pageFiles(api.Uri.joinPath(context.extensionUri, "media", "phone").fsPath),
         },

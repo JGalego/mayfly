@@ -68,7 +68,7 @@ function setUp(port = 18099, serveFails?: Error, stopFails?: Error) {
   const creation = phoneCreation({
     startServer: async (candidates): Promise<PhoneServer> => {
       started.push(candidates);
-      return { port, close: async () => void closed.count++ };
+      return { port, tell: () => false, close: async () => void closed.count++ };
     },
     network: {
       serve: async (from, to) => {

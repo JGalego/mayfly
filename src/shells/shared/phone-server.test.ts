@@ -7,6 +7,7 @@ import { openPages } from "./pages.ts";
 import { pageFiles, startPhoneServer, type PhoneServer, type PhoneServerPorts } from "./phone-server.ts";
 
 const TOKEN = "phone-token";
+const OWNER = "owner-token";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1";
 
 const state: ToUi = {
@@ -70,7 +71,7 @@ describe("the phone page's server", () => {
   });
 
   it("sends what the phone hears in the order it was said, though a state waits to check the phone", async () => {
-    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, paired: async (token) => (await new Promise((resolve) => setTimeout(resolve, 20)), token === TOKEN) } });
+    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, device: async (token) => (await new Promise((resolve) => setTimeout(resolve, 20)), token === TOKEN ? "phone" : null) } });
     const progress: ToUi = { type: "progress", working: { app: "lunch", request: "add tips", kind: "change", since: 1, steps: [] } };
     const lines = await linesFrom(`${url}/events`, 3, async () => {
       void pages.post(state);
@@ -118,7 +119,7 @@ describe("the phone page's server", () => {
 
   it("stops telling a phone that's been forgotten", async () => {
     const forgotten = { paired: true };
-    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, paired: async () => forgotten.paired } });
+    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, device: async () => (forgotten.paired ? "phone" : null) } });
     const response = await fetch(`${url}/events`, { headers: { authorization: `Bearer ${TOKEN}` } });
     const body = response.text().then(() => "ended");
 
@@ -130,7 +131,7 @@ describe("the phone page's server", () => {
 
   it("ends a phone's stream when checking it fails, and carries on with the rest", async () => {
     let checks = 0;
-    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, paired: async () => (++checks === 3 ? Promise.reject(new Error("state file busy")) : true) } });
+    const { url, pages } = await serve({ phones: { pair: async () => TOKEN, device: async () => (++checks === 3 ? Promise.reject(new Error("state file busy")) : "phone") } });
     // The first check lets it in, and the second passes the state it starts with.
     const response = await fetch(`${url}/events`, { headers: { authorization: `Bearer ${TOKEN}` } });
     const reader = response.body!.getReader();
@@ -183,6 +184,76 @@ describe("the phone page's server", () => {
     assert.equal(headers.get("referrer-policy"), "no-referrer");
   });
 
+  it("lets an owner's device ask all the owner may, as Mayfly's tab does", async () => {
+    const { url, handled } = await serve();
+    const post = (message: unknown) => fetch(`${url}/messages`, { method: "POST", headers: { authorization: `Bearer ${OWNER}` }, body: JSON.stringify(message) });
+
+    assert.equal((await post({ type: "show-password" })).status, 202);
+    assert.equal((await post({ type: "remove", name: "lunch" })).status, 202);
+    await settled();
+
+    assert.deepEqual(handled, [{ type: "show-password" }, { type: "remove", name: "lunch" }]);
+  });
+
+  it("tells an owner's device all it tells the tab, with the apps at their addresses on the private network", async () => {
+    const { url, pages } = await serve();
+    const lunch = { name: "lunch", url: "http://localhost:18100/", model: null, starred: false, head: "v1", versions: [], conversation: [], spent: NO_USAGE, people: [], keepsData: false, backups: [] };
+    const lines = await linesFrom(
+      `${url}/events`,
+      3,
+      async () => {
+        await pages.post({ ...state, apps: [lunch] } as ToUi);
+        await pages.post({ type: "notice", text: "Removed `ana@example.com`." });
+      },
+      OWNER,
+    );
+
+    assert.deepEqual(lines[1], { ...state, apps: [{ ...lunch, url: "https://mayfly.tail1a2b.ts.net:38100/" }] });
+    assert.deepEqual(lines[2], { type: "notice", text: "Removed `ana@example.com`." });
+  });
+
+  it("tells what's for the device that asked to that device alone", async () => {
+    let server: PhoneServer | undefined;
+    const made = await serve({
+      handle: async (message) => {
+        const { type } = message as { type: string };
+        if (type === "ready") return made.pages.post(state);
+        server?.tell({ type: "open-url", url: "mailto:ana@example.com" });
+      },
+    });
+    server = made.server;
+    const other = await fetch(`${made.url}/events`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const heardByOther = other.body!.pipeThrough(new TextDecoderStream()).getReader();
+    await heardByOther.read();
+
+    const lines = await linesFrom(`${made.url}/events`, 2, async () => void (await fetch(`${made.url}/messages`, { method: "POST", headers: { authorization: `Bearer ${OWNER}` }, body: JSON.stringify({ type: "email", about: "welcome", email: "ana@example.com" }) })), OWNER);
+
+    assert.deepEqual(lines[1], { type: "open-url", url: "mailto:ana@example.com" });
+    assert.doesNotMatch(await heardWithin(heardByOther, 300), /open-url/);
+  });
+
+  it("pairs an owner's device with the recovery code, and refuses a wrong one with nothing more", async () => {
+    const { url, paired } = await serve();
+
+    const refused = await fetch(`${url}/recover`, { method: "POST", body: JSON.stringify({ code: "WRONG" }) });
+    const response = await fetch(`${url}/recover`, { method: "POST", headers: { "user-agent": IPHONE }, body: JSON.stringify({ code: "RECOV-ERYCO" }) });
+
+    assert.equal(refused.status, 403);
+    assert.equal(await refused.text(), "");
+    assert.deepEqual(await response.json(), { token: OWNER });
+    assert.deepEqual(paired, ["iPhone with the recovery code"]);
+  });
+
+  it("serves the owner's page under /owner/, where there is one", async () => {
+    const { url } = await serve();
+    const { url: plain } = await serve({}, { ownerPage: false });
+
+    assert.equal(await (await fetch(`${url}/owner/`)).text(), "<!doctype html><title>Owner</title>");
+    assert.equal((await fetch(`${url}/owner`, { redirect: "manual" })).headers.get("location"), "/owner/");
+    assert.equal((await fetch(`${url}/owner/missing.js`)).status, 404);
+    assert.equal((await fetch(`${plain}/owner/`)).status, 404);
+  });
+
   it("listens on the next port down when the first is taken", async () => {
     const taken = createServer().listen(0, "127.0.0.1");
     await new Promise((resolve) => taken.once("listening", resolve));
@@ -207,7 +278,8 @@ describe("the phone page's files", () => {
   });
 });
 
-function ports(overrides: Partial<PhoneServerPorts> = {}) {
+/** The server's ports. A computer serves no owner's page: the owner has Mayfly's tab. */
+function ports(overrides: Partial<PhoneServerPorts> = {}, { ownerPage = true } = {}) {
   const pages = openPages();
   const handled: unknown[] = [];
   const paired: string[] = [];
@@ -223,24 +295,30 @@ function ports(overrides: Partial<PhoneServerPorts> = {}) {
         paired.push(name);
         return TOKEN;
       },
-      paired: async (token) => token === TOKEN,
+      device: async (token) => (token === TOKEN ? "phone" : token === OWNER ? "owner" : null),
+      recover: async (code, name) => {
+        if (code !== "RECOV-ERYCO") throw new Error("This recovery code doesn't work");
+        paired.push(`${name} with the recovery code`);
+        return OWNER;
+      },
     },
     file: async (name) => (name === "index.html" ? { type: "text/html; charset=utf-8", body: new TextEncoder().encode("<!doctype html>") } : undefined),
+    ...(ownerPage ? { ownerFile: async (name: string) => (name === "index.html" ? { type: "text/html; charset=utf-8", body: new TextEncoder().encode("<!doctype html><title>Owner</title>") } : undefined) } : {}),
     ...overrides,
   };
   return { ports, pages, handled, paired };
 }
 
-async function serve(overrides: Partial<PhoneServerPorts> = {}) {
-  const made = ports(overrides);
+async function serve(overrides: Partial<PhoneServerPorts> = {}, options: { readonly ownerPage?: boolean } = {}) {
+  const made = ports(overrides, options);
   const server = await startPhoneServer(made.ports, [0]);
   servers.push(server);
-  return { ...made, url: `http://127.0.0.1:${server.port}` };
+  return { ...made, server, url: `http://127.0.0.1:${server.port}` };
 }
 
 /** Reads the first count lines of the event stream, after the stream opens and `then` has run. */
-async function linesFrom(url: string, count: number, then: () => Promise<void>): Promise<unknown[]> {
-  const response = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } });
+async function linesFrom(url: string, count: number, then: () => Promise<void>, token = TOKEN): Promise<unknown[]> {
+  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let text = "";
   let ran = false;
@@ -255,4 +333,22 @@ async function linesFrom(url: string, count: number, then: () => Promise<void>):
   }
   await reader.cancel();
   return text.split("\n").slice(0, count).map((line) => JSON.parse(line));
+}
+
+/** All a stream says within a while, and then no more. */
+async function heardWithin(reader: ReadableStreamDefaultReader<string>, ms: number): Promise<string> {
+  let heard = "";
+  const timeUp = new Promise<"time up">((resolve) => setTimeout(() => resolve("time up"), ms));
+  for (;;) {
+    const read = await Promise.race([reader.read(), timeUp]);
+    if (read === "time up" || read.done) break;
+    heard += read.value;
+  }
+  await reader.cancel();
+  return heard;
+}
+
+/** Lets what a request set going run, though nothing awaits it. */
+function settled(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 50));
 }
