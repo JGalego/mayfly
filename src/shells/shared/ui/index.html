@@ -210,7 +210,7 @@
         <div id="settings-people-tab" class="settings-page" role="tabpanel" aria-labelledby="settings-tab-people">
           <section>
             <h2>People</h2>
-            <p class="hint">Everyone signs in with their own email and password and you open every app</p>
+            <p class="hint">Everyone signs in with their own email and password or through a provider below and you open every app</p>
             <p id="people-phone-note" class="hint" hidden>Turn on phone access in General so others can reach your apps</p>
             <ul id="people" class="model-list"></ul>
             <form id="person-form" class="sign-in-row">
@@ -218,6 +218,31 @@
               <button class="secondary" type="submit" data-icon="plus">Add user</button>
             </form>
             <p class="hint">Mayfly makes them a password and offers to email it</p>
+          </section>
+          <section>
+            <h2>Sign-in</h2>
+            <p class="hint">People can sign in with an account they have through a provider you add such as Google or Pocket ID and get in with the same email</p>
+            <ul id="providers" class="model-list" hidden></ul>
+            <button id="add-provider" class="secondary add-model" type="button" data-icon="plus">Add a provider</button>
+            <form id="provider-form" class="settings-form" hidden>
+              <h3>Add a provider</h3>
+              <p class="hint">Register Mayfly with the provider as a web app that sends people back to</p>
+              <code id="provider-callback" class="phone-url"></code>
+              <label for="provider-name">Name</label>
+              <input id="provider-name" type="text" required maxlength="40" autocomplete="off" placeholder="Google" aria-describedby="provider-name-hint">
+              <p id="provider-name-hint" class="hint">What the sign-in page calls it</p>
+              <label for="provider-issuer">Issuer URL</label>
+              <input id="provider-issuer" type="url" required autocomplete="off" spellcheck="false" placeholder="https://accounts.google.com">
+              <label for="provider-client-id">Client ID</label>
+              <input id="provider-client-id" type="text" required autocomplete="off" spellcheck="false">
+              <label for="provider-client-secret">Client secret</label>
+              <input id="provider-client-secret" type="password" required autocomplete="off" aria-describedby="provider-secret-hint">
+              <p id="provider-secret-hint" class="hint">Kept by Mayfly and sent only to the provider</p>
+              <div class="editor-actions">
+                <button id="cancel-provider" class="quiet-button" type="button" data-icon="close">Cancel</button>
+                <button id="save-provider" class="primary" type="submit" data-icon="check">Save</button>
+              </div>
+            </form>
           </section>
           <section>
             <h2>Email</h2>

@@ -30,6 +30,7 @@ import { popover } from "./popover.ts";
 import { passwordCard, PASSWORD_SHOWN_MS } from "./password-card.ts";
 import { hidePersonPassword, offerEmail, renderPeople, renderShare, savedPerson, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
 import { renderMail, savedMail, setUpMail } from "./mail.ts";
+import { renderProviders, savedProvider, setUpProviders } from "./providers.ts";
 import { qrCode } from "./qr.ts";
 import { renderPlace } from "./place.ts";
 import { renderRecovery, setUpRecovery, showRecoveryCode } from "./recovery.ts";
@@ -145,6 +146,7 @@ popover(element("show-phone"), element("phone-popover"));
 popover(element("show-share"), element("share-popover"));
 setUpPeople(post, () => render(), () => go({ kind: "settings", tab: "people" }), hidePassword);
 setUpMail(post, () => render());
+setUpProviders(post, () => render());
 // In a narrow window the sidebar is a drawer: the menu button opens it, and Esc, a click elsewhere or going anywhere closes it.
 element("show-sidebar").addEventListener("click", () => showSidebar(!document.body.classList.contains("sidebar-open")));
 document.addEventListener("keydown", (event) => event.key === "Escape" && showSidebar(false));
@@ -334,6 +336,7 @@ function receive(message: ToUi): void {
     case "error":
       savedModel(false);
       savedMail(false);
+      savedProvider(false);
       return showError(message.text, message.recorded === true);
   }
 }
@@ -343,6 +346,7 @@ function closeSaved(form: Extract<ToUi, { type: "form-saved" }>["form"]): void {
   // The model saved just now may have a new key, so the doctor tries it again.
   if (form === "model" && savedModel(true)) askDoctor();
   if (form === "mail") savedMail(true);
+  if (form === "provider") savedProvider(true);
   if (form === "password" || form === "email") savedPerson();
   render();
 }
@@ -856,6 +860,7 @@ function renderSettings(current: State, wanted: SettingsTab): void {
   renderModels(current, examination?.models, post, () => render());
   renderPeople(current.owner, current.people, current.phoneHost !== null, current.mail?.from ?? null);
   renderMail(current.mail, post, () => render());
+  renderProviders(current.signIn, post);
   element("doctor").replaceChildren(...doctorView(examination?.ready));
   element("health").replaceChildren(...healthRows(health, { chosen: settingsLogs.chosen(), choose: (pod) => (settingsLogs.choose(pod), render()), activity: true }));
   ledger.show(calls, { spent: current.spent, apps: current.apps.map((app) => app.name) });
