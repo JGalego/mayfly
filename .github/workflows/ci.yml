@@ -73,10 +73,39 @@ jobs:
           echo "image-ids=$ids" >> "$GITHUB_OUTPUT"
       - run: npm run test:integration
 
+  podman6:
+    name: Integration tests on Podman 6, rootless on Fedora 45
+    runs-on: ubuntu-24.04
+    env:
+      # Podman's own image of it: Fedora 45 and Podman 6.2.1, as on a Pond.
+      PODMAN6: quay.io/podman/stable:v6.2.1@sha256:1e0371fee6f525d3cc961036a1b5bfe664a2932218aebc461f8264004f7a6896
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci && npm ci --prefix runtime
+      - name: Build the runtime image and run the integration tests as the image's rootless user
+        run: |
+          # The image has the containers it runs share its namespaces, and builds in a chroot, to need fewer privileges.
+          # Mayfly is tested on Podman's defaults instead, keeping only what a machine without a systemd session needs.
+          printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' > "$RUNNER_TEMP/containers.conf"
+          # Ubuntu blocks user namespaces for binaries without an AppArmor profile, which rootless Podman needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run --rm --privileged --user podman --workdir /mayfly \
+            --volume "$PWD:/mayfly:ro" \
+            --volume "$(dirname "$(dirname "$(command -v node)")"):/opt/node:ro" \
+            --volume "$RUNNER_TEMP/containers.conf:/etc/mayfly/containers.conf:ro" \
+            --env CONTAINERS_CONF=/etc/mayfly/containers.conf \
+            --env PATH=/opt/node/bin:/usr/bin \
+            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/mayfly \
+            "$PODMAN6" bash -c 'unset BUILDAH_ISOLATION && podman --version && runtime/build.sh >/dev/null && npm run test:integration'
+
   publish:
     name: Publish the runtime, extension and pond images to GHCR
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [checks, commits, image]
+    needs: [checks, commits, image, podman6]
     runs-on: ubuntu-24.04
     # Only this job can write packages, and only one runs at a time so the main tags move in order.
     concurrency: publish

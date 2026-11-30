@@ -212,7 +212,7 @@ Each app runs as one pod: oauth2-proxy in front, on 127.0.0.1, and the app behin
 
 ## Development
 
-Development requires Node 24 and pre-commit. Image and integration checks also require Podman 5 or later and [pixi](https://pixi.sh).
+Development requires Node 24 and pre-commit. Image and integration checks also require Podman 5 or later and [pixi](https://pixi.sh). CI runs the integration tests on Podman 5, and on Podman 6 rootless on Fedora 45.
 
 ```sh
 nvm use
