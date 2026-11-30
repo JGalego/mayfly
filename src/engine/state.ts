@@ -132,6 +132,8 @@ export interface PairedPhone {
   readonly name: string;
   readonly pairedAt: number;
   readonly tokenHash: string;
+  /** The owner's own device, which may do all the owner can, where Mayfly runs on a box with no screen of its own. */
+  readonly owner?: true;
 }
 
 export interface State {
@@ -151,6 +153,8 @@ export interface State {
   readonly phones: readonly PairedPhone[];
   /** Ports on the phone's side the private network may still serve though Mayfly closed them, to stop once it answers. */
   readonly stillServed?: readonly number[];
+  /** The hash of the code that pairs an owner's device when every other is gone. Never the code. */
+  readonly recoveryHash?: string;
 }
 
 export const EMPTY_STATE: State = { owner: null, people: [], apps: [], spent: NO_USAGE, calls: [], phoneHost: null, signInPort: null, phones: [] };

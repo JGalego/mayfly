@@ -66,3 +66,16 @@ describe("forgetting a phone", () => {
     assert.equal(phoneWith(state, two.token)?.id, two.phone.id);
   });
 });
+
+describe("pairing an owner's device", () => {
+  it("makes the device that brings an owner's code an owner, and one that brings a phone's code a phone", () => {
+    const owners = offerPairing(NOW, true);
+    const phones = offerPairing(NOW);
+
+    const owner = withPhone(EMPTY_STATE, owners.offer, owners.code, "iPhone", NOW).phone;
+    const phone = withPhone(EMPTY_STATE, phones.offer, phones.code, "iPhone", NOW).phone;
+
+    assert.equal(owner.owner, true);
+    assert.equal(phone.owner, undefined);
+  });
+});

@@ -12,7 +12,8 @@ import { parseAppName } from "../core/manifest.ts";
 import { PortTaken, type ContainerHealth, type ModelProvider, type PhoneNetworkStatus, type Ports } from "./ports.ts";
 import { chosenPassword, newPassword, newSecret } from "./secrets.ts";
 import { allowedGroups, EMAIL, findPerson, peopleOf, sharing, withNewPassword, withoutPerson, withPerson } from "./people.ts";
-import { CODE_REFUSED, codeWorks, offerPairing, phoneWith, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
+import { CODE_REFUSED, codeWorks, offerPairing, phoneWith, withDevice, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
+import { newRecoveryCode, RECOVERY_REFUSED, recoveryWorks, withoutRecovery } from "./recovery.ts";
 import { closing, phoneDoors } from "./phone-doors.ts";
 import { findApp, findVersion, runningVersion, withApp, withoutApp, type App, type Author, type Backup, type ModelCall, type Owner, type PairedPhone, type Person, type State, type Turn, type Version } from "./state.ts";
 import { UNWATCHED, type Watcher } from "./step.ts";
@@ -204,8 +205,8 @@ export interface Engine {
   openDoor(port: number, to: number): Promise<void>;
   /** Takes a door of the shell's own off the phone's side, now or once the network answers again. */
   closeDoor(port: number): Promise<void>;
-  /** A new code for pairing a phone, good once, for five minutes. Any earlier code stops working. */
-  offerPairing(): Promise<{ readonly code: string; readonly expires: number }>;
+  /** A new code for pairing a phone, or an owner's device, good once, for five minutes. Any earlier code stops working. */
+  offerPairing(owner?: boolean): Promise<{ readonly code: string; readonly expires: number }>;
   /** Pairs the phone that brought the code, and gives it the token it proves itself with from then on. */
   pair(code: string, name: string): Promise<string>;
   /** The paired phone a token belongs to, or null. */
@@ -213,6 +214,14 @@ export interface Engine {
   phones(): Promise<readonly PhoneView[]>;
   /** Forgets a phone: its token stops working. */
   forgetPhone(id: string): Promise<void>;
+  /** A new recovery code, for the owner to keep. The one before stops working. */
+  newRecoveryCode(): Promise<string>;
+  /** Whether the owner has a recovery code that still works. */
+  recoveryCodeSet(): Promise<boolean>;
+  /** Whether a code is the owner's recovery code, without spending it. */
+  recoveryWorks(code: string): Promise<boolean>;
+  /** Pairs an owner's device with the recovery code, which is then spent, and gives it its token. */
+  recover(code: string, name: string): Promise<string>;
 }
 
 export function createEngine({ store, deployer, observer, identity, models, builder, data, files, phoneNetwork }: Ports): Engine {
@@ -973,8 +982,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       return changing(async () => store.save(closing(await store.load(), port)));
     },
 
-    async offerPairing() {
-      const { code, offer } = offerPairing(Date.now());
+    async offerPairing(owner = false) {
+      const { code, offer } = offerPairing(Date.now(), owner);
       pairing = offer;
       return { code, expires: offer.expires };
     },
@@ -1003,6 +1012,35 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     forgetPhone(id) {
       forgotten.add(id);
       return changing(async () => store.save(withoutPhone(await store.load(), id)));
+    },
+
+    newRecoveryCode() {
+      return changing(async () => {
+        const { code, state } = newRecoveryCode(await store.load());
+        await store.save(state);
+        return code;
+      });
+    },
+
+    async recoveryCodeSet() {
+      return (await store.load()).recoveryHash !== undefined;
+    },
+
+    async recoveryWorks(code) {
+      return recoveryWorks(await store.load(), code);
+    },
+
+    async recover(code, name) {
+      // Refused before the queue, as a wrong pairing code is.
+      if (!recoveryWorks(await store.load(), code)) throw new Error(RECOVERY_REFUSED);
+      return changing(async () => {
+        // Checked again and spent in one step, so two devices can't both use it.
+        const loaded = await store.load();
+        if (!recoveryWorks(loaded, code)) throw new Error(RECOVERY_REFUSED);
+        const { state, token } = withDevice(withoutRecovery(loaded), name, Date.now(), true);
+        await store.save(state);
+        return token;
+      });
     },
 
     async owner() {

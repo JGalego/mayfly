@@ -9,12 +9,14 @@ const NAME_LENGTH = 40;
 export interface PairingOffer {
   readonly codeHash: string;
   readonly expires: number;
+  /** It pairs an owner's device, not a phone. */
+  readonly owner?: true;
 }
 
-/** A new pairing code, for the computer to show, and the offer that accepts it. */
-export function offerPairing(now: number): { readonly code: string; readonly offer: PairingOffer } {
+/** A new pairing code, for the computer to show, and the offer that accepts it: for an owner's device, or a phone. */
+export function offerPairing(now: number, owner = false): { readonly code: string; readonly offer: PairingOffer } {
   const code = randomBytes(16).toString("base64url");
-  return { code, offer: { codeHash: hashOf(code), expires: now + PAIRING_LIFETIME_MS } };
+  return { code, offer: { codeHash: hashOf(code), expires: now + PAIRING_LIFETIME_MS, ...(owner ? { owner: true } : {}) } };
 }
 
 export const CODE_REFUSED = "This pairing code doesn't work";
@@ -27,8 +29,13 @@ export function codeWorks(offer: PairingOffer | null, code: string, now: number)
 /** Pairs the phone that brought the code: the token it keeps, and the state with the token's hash. */
 export function withPhone(state: State, offer: PairingOffer | null, code: string, name: string, now: number): { readonly state: State; readonly token: string; readonly phone: PairedPhone } {
   if (!codeWorks(offer, code, now)) throw new Error(CODE_REFUSED);
+  return withDevice(state, name, now, offer?.owner === true);
+}
+
+/** Pairs a device: the token it keeps, and the state with the token's hash. */
+export function withDevice(state: State, name: string, now: number, owner: boolean): { readonly state: State; readonly token: string; readonly phone: PairedPhone } {
   const token = randomBytes(32).toString("base64url");
-  const phone = { id: randomBytes(4).toString("hex"), name: name.trim().slice(0, NAME_LENGTH) || "Phone", pairedAt: now, tokenHash: hashOf(token) };
+  const phone: PairedPhone = { id: randomBytes(4).toString("hex"), name: name.trim().slice(0, NAME_LENGTH) || "Phone", pairedAt: now, tokenHash: hashOf(token), ...(owner ? { owner: true } : {}) };
   return { state: { ...state, phones: [...state.phones, phone] }, token, phone };
 }
 
@@ -43,6 +50,6 @@ export function withoutPhone(state: State, id: string): State {
   return { ...state, phones: state.phones.filter((phone) => phone.id !== id) };
 }
 
-function hashOf(secret: string): string {
+export function hashOf(secret: string): string {
   return createHash("sha256").update(secret).digest("hex");
 }

@@ -1103,6 +1103,10 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       calls.push(`forget phone ${id}`);
       phones = phones.filter((phone) => phone.id !== id);
     },
+    newRecoveryCode: async () => "RECOV-ERYCO-DE000-00000-00000",
+    recoveryCodeSet: async () => false,
+    recoveryWorks: async () => false,
+    recover: async () => "owner-token",
     people: async () => [...people.keys()],
     person: async (email) => ({ email, password: people.get(email) ?? "", group: "person-1" }),
     addPerson: async (email) => {

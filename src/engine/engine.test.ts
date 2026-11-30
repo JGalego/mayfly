@@ -1386,6 +1386,14 @@ describe("pairing a phone", () => {
     assert.match(await engine.pair(code, "iPhone"), /^[\w-]{43}$/);
   });
 
+  it("pairs an owner's device from an owner's code, and says it's an owner's", async () => {
+    const { engine } = setUp([]);
+
+    const token = await engine.pair((await engine.offerPairing(true)).code, "iPhone");
+
+    assert.equal((await engine.pairedPhone(token))?.owner, true);
+  });
+
   it("forgets a phone, whose token then stops working", async () => {
     const { engine } = setUp([]);
     const token = await engine.pair((await engine.offerPairing()).code, "iPhone");
@@ -1394,6 +1402,38 @@ describe("pairing a phone", () => {
     await engine.forgetPhone(phone?.id ?? "");
 
     assert.equal(await engine.pairedPhone(token), null);
+    assert.deepEqual(await engine.phones(), []);
+  });
+});
+
+describe("the recovery code", () => {
+  it("pairs a new owner's device once, and is spent", async () => {
+    const { engine } = setUp([]);
+    const code = await engine.newRecoveryCode();
+
+    const token = await engine.recover(code, "Pixel");
+
+    const device = await engine.pairedPhone(token);
+    assert.deepEqual([device?.name, device?.owner], ["Pixel", true]);
+    assert.equal(await engine.recoveryCodeSet(), false);
+    await assert.rejects(engine.recover(code, "Pixel"), /recovery code doesn't work/);
+  });
+
+  it("says whether it works, for setup, without spending it", async () => {
+    const { engine } = setUp([]);
+    const code = await engine.newRecoveryCode();
+
+    assert.equal(await engine.recoveryWorks("not-the-code"), false);
+    assert.equal(await engine.recoveryWorks(code), true);
+    assert.equal(await engine.recoveryCodeSet(), true);
+  });
+
+  it("stops the one before working once a new one is made", async () => {
+    const { engine } = setUp([]);
+    const earlier = await engine.newRecoveryCode();
+    await engine.newRecoveryCode();
+
+    await assert.rejects(engine.recover(earlier, "Pixel"), /recovery code doesn't work/);
     assert.deepEqual(await engine.phones(), []);
   });
 });
