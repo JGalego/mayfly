@@ -8,6 +8,12 @@ export interface Page {
 /** Just enough of a browser to sign in: follows redirects and, like browsers on localhost, shares cookies across ports. */
 export class Browser {
   readonly #cookies = new Map<string, string>();
+  readonly #hosts: Readonly<Record<string, string>>;
+
+  /** Hosts, with their ports, that it reaches at others, as a hosts file would send a name to loopback. */
+  constructor(hosts: Readonly<Record<string, string>> = {}) {
+    this.#hosts = hosts;
+  }
 
   get(url: string): Promise<Page> {
     return this.#follow(url, { method: "GET" });
@@ -34,7 +40,9 @@ export class Browser {
 
   async #fetch(url: string, init: RequestInit): Promise<Response> {
     const cookie = [...this.#cookies].map(([name, value]) => `${name}=${value}`).join("; ");
-    const response = await fetch(url, { ...init, redirect: "manual", headers: { accept: "text/html", cookie } });
+    const target = new URL(url);
+    target.host = this.#hosts[target.host] ?? target.host;
+    const response = await fetch(target, { ...init, redirect: "manual", headers: { accept: "text/html", cookie } });
     for (const setCookie of response.headers.getSetCookie()) this.#keep(setCookie);
     if (response.status >= 300 && response.status < 400) await response.body?.cancel();
     return response;

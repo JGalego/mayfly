@@ -9,7 +9,7 @@ import { execProbe } from "../../core/probe.ts";
 import { PASSWORD_PAGE } from "./password-page.ts";
 
 // Pinned by digest, whatever the tag comes to name. v2.45 is the first release that gives static users groups.
-const IMAGE = "ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab";
+export const DEX_IMAGE = "ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab";
 const NAME = mayflyName(SIGN_IN);
 export const DEX_POD = NAME;
 const CONFIG = `${NAME}-config`;
@@ -182,7 +182,7 @@ function dexPod(branded: boolean, port: number, sessions: boolean): Pod {
       containers: [
         {
           name: "dex",
-          image: IMAGE,
+          image: DEX_IMAGE,
           args: ["dex", "serve", "/etc/dex/config.yaml"],
           // Dex fills in $VARIABLES in its settings unless told not to, which would change a provider's secret that holds a $.
           // Dex 2.46 keeps sessions behind a feature flag.

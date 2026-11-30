@@ -65,7 +65,7 @@ Once per provider: register Mayfly with it as a web application, with the redire
 ## Checks
 
 - Unit: Dex's config with providers, each app's allowed groups, the runtime's groups, the form's checks, and the redirect address in each place.
-- Integration, on Podman: a second Dex stands in for a provider. A shared person signs in to an app through it with no Mayfly password. Someone it isn't shared with is refused, and so is an email the stand-in says it hasn't verified. The owner signed in through it is `owner` in the app.
+- Integration, on Podman: a second Dex stands in for a provider. A shared person signs in to an app through it with no Mayfly password. Someone it isn't shared with is refused. The owner signed in through it is `owner` in the app. Dex's own accounts are always verified, so refusing an unverified email rests on oauth2-proxy's default, `insecure_oidc_allow_unverified_email` off, which Mayfly leaves as it is.
 
 ## Plan
 
