@@ -1,0 +1,34 @@
+name: Scan
+
+# CI checks the runtime image against the vulnerabilities known when it builds it. This checks every image Mayfly pins
+# against those known now, and fails when one has a high or critical vulnerability with a fix Mayfly hasn't taken.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: No pinned image has a fixed high or critical vulnerability
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          locked: true
+          cache: true
+      - name: Scan each image Mayfly pins, for amd64 and arm64
+        run: |
+          images="$(grep -rhoE --include='*.ts' --exclude='*.test.ts' '[a-z0-9.-]+(/[a-z0-9._-]+)+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' src | sort -u)"
+          [[ -n "$images" ]] || { echo "found no pinned images in src"; exit 1; }
+          failed=0
+          for image in $images; do
+            for arch in amd64 arm64; do
+              echo "$image on $arch"
+              pixi run --frozen grype "registry:$image" --platform "linux/$arch" --only-fixed --fail-on high --quiet || failed=1
+            done
+          done
+          exit "$failed"
