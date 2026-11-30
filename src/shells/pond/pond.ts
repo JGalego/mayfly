@@ -101,6 +101,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
       return { url: `${phonePageUrl(host)}owner/#pair=${code}`, expires };
     },
     recoveryWorks: (code) => engine.recoveryWorks(code),
+    ownerPaired: async () => (await engine.phones()).some((device) => device.owner === true),
   });
   await engine.clearLeftovers().catch(() => undefined);
   await runAgainIfUpdated(join(data, "apps-ran-with.json"), version, controller);

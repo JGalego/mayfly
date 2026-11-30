@@ -13,6 +13,7 @@ const PORTS: ControlPorts = {
   healthy: async () => true,
   ownerPairing: async () => ({ url: "https://pond.tail1a2b.ts.net:38099/owner/#pair=code", expires: 1234 }),
   recoveryWorks: async (code) => code === "RECOV-ERYCO",
+  ownerPaired: async () => false,
 };
 
 async function start(ports: Partial<ControlPorts> = {}) {
@@ -48,6 +49,14 @@ describe("Mayfly's control socket on a Pond", () => {
 
     assert.deepEqual(await ask(ready, "POST", "/owner-pairing"), { status: 200, body: { url: "https://pond.tail1a2b.ts.net:38099/owner/#pair=code", expires: 1234 } });
     assert.deepEqual(await ask(notYet, "POST", "/owner-pairing"), { status: 409, body: { problem: "Turn on HTTPS in Tailscale's DNS settings" } });
+  });
+
+  it("tells setup whether a device of the owner's has paired, which ends it", async () => {
+    const before = await start();
+    const after = await start({ ownerPaired: async () => true });
+
+    assert.deepEqual((await ask(before, "GET", "/owner-paired")).body, { paired: false });
+    assert.deepEqual((await ask(after, "GET", "/owner-paired")).body, { paired: true });
   });
 
   it("checks the recovery code for setup", async () => {

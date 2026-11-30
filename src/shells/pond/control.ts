@@ -10,6 +10,8 @@ export interface ControlPorts {
   ownerPairing(): Promise<{ readonly url: string; readonly expires: number } | { readonly problem: string }>;
   /** Whether a code is the owner's recovery code, for setup to let them join the box to their tailnet again. */
   recoveryWorks(code: string): Promise<boolean>;
+  /** Whether a device of the owner's is paired, which ends setup. */
+  ownerPaired(): Promise<boolean>;
 }
 
 export interface Control {
@@ -36,6 +38,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
     const pairing = await ports.ownerPairing();
     return send(response, "problem" in pairing ? 409 : 200, pairing);
   }
+  if (route === "GET /owner-paired") return send(response, 200, { paired: await ports.ownerPaired() });
   if (route === "POST /recovery-works") {
     const { code } = ((await bodyOf(request)) ?? {}) as { code?: unknown };
     if (typeof code !== "string") return send(response, 400, {});
