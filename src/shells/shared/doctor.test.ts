@@ -66,6 +66,18 @@ describe("the doctor", () => {
     assert.equal(off.models[0]?.status, "pass");
   });
 
+  it("says on a Pond what its owner can do, where Podman and Tailscale come with the box", async () => {
+    const pond = { ...onPhone, place: "pond" } as const;
+    const missing = await examine({ ...pond, podman: async () => undefined });
+    const silent = await examine({ ...pond, podman: async () => ({ client: "6.2.0", server: null }) });
+    const noTailscale = await examine({ ...pond, phoneNetwork: async () => ({ state: "missing" }) });
+
+    assert.equal(missing.ready[0]?.detail, "Podman is missing so update this Pond or install it again");
+    assert.equal(silent.ready[0]?.detail, "Podman isn't answering so restart this Pond");
+    assert.equal(noTailscale.ready.at(-1)?.detail, "Tailscale is missing so update this Pond or install it again");
+    assert.doesNotMatch(JSON.stringify([missing, silent, noTailscale]), /Podman Desktop/);
+  });
+
   it("writes each finding as one sentence, without commas or full stops", async () => {
     const failing = (phoneNetwork: DoctorPorts["phoneNetwork"]): DoctorPorts => ({ ...onPhone, phoneNetwork, models: async () => [{ id: "busy", model: "m", list: async () => Promise.reject(new Error("The provider is limiting requests. Try again in a moment.")) }] });
     const examinations = await Promise.all([

@@ -42,6 +42,8 @@ export interface DoctorPorts {
   readonly phoneNetwork: () => Promise<PhoneNetworkStatus>;
   /** Mayfly's volumes that nothing of Mayfly's uses. */
   readonly strayVolumes: () => Promise<readonly string[]>;
+  /** Where Mayfly runs. A Pond comes with Podman and Tailscale, so what to do about them differs. The computer unless said. */
+  readonly place?: "computer" | "pond";
 }
 
 const NEEDED_PODMAN = 5;
@@ -91,11 +93,12 @@ export async function examine(ports: DoctorPorts, tell: (sofar: Examination) => 
   return sofar();
 }
 
-async function checkPodman({ podman }: DoctorPorts): Promise<Check> {
+async function checkPodman({ podman, place }: DoctorPorts): Promise<Check> {
   const name = PODMAN;
   const found = await podman();
-  if (found === undefined) return { name, status: "fail", detail: "Set up Podman in Podman Desktop's Dashboard" };
-  if (found.server === null) return { name, status: "fail", detail: "Start the Podman machine in Podman Desktop's Dashboard" };
+  const pond = place === "pond";
+  if (found === undefined) return { name, status: "fail", detail: pond ? "Podman is missing so update this Pond or install it again" : "Set up Podman in Podman Desktop's Dashboard" };
+  if (found.server === null) return { name, status: "fail", detail: pond ? "Podman isn't answering so restart this Pond" : "Start the Podman machine in Podman Desktop's Dashboard" };
   const major = Number.parseInt(found.server, 10);
   if (major < NEEDED_PODMAN) return { name, status: "fail", detail: `Update Podman ${found.server} to ${NEEDED_PODMAN} or later in Podman Desktop` };
   return { name, status: "pass", detail: `Podman ${found.server} is running` };
@@ -116,9 +119,10 @@ async function checkSignIn({ signIn }: DoctorPorts): Promise<Check> {
   return { name, status: "fail", detail: "Stopped so start an app to bring it back" };
 }
 
-async function checkPhone(host: string, { phoneNetwork }: DoctorPorts): Promise<Check> {
+async function checkPhone(host: string, { phoneNetwork, place }: DoctorPorts): Promise<Check> {
   const name = PHONE;
   const network = await phoneNetwork();
+  if (network.state === "missing" && place === "pond") return { name, status: "fail", detail: "Tailscale is missing so update this Pond or install it again" };
   if (network.state !== "ready") return { name, status: "fail", detail: tailscaleProblem(network) };
   if (network.host !== host) return { name, status: "warn", detail: `Turn phone access off and on to use the new name ${network.host}` };
   return { name, status: "pass", detail: `Your phone opens apps at ${host}` };
