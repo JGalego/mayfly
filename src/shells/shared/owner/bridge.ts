@@ -20,6 +20,8 @@ let apps: readonly { readonly name: string; readonly url: string }[] = [];
 let copying: ((text: string) => void) | undefined;
 /** Whether the owner was told Mayfly isn't answering, which they hear once until it answers again. */
 let toldOffline = false;
+/** Whether this device just paired, so on a Pond with no recovery code it shows the owner one, once, right away. */
+let justPaired = false;
 
 globalThis.acquirePodmanDesktopApi = () => ({ postMessage: ask });
 
@@ -38,6 +40,7 @@ export async function startBridge(): Promise<void> {
     } catch {
       return unpaired("Show a new code in Settings and scan it again");
     }
+    justPaired = true;
   }
   if (!isPaired(ports)) return unpaired();
   listen();
@@ -63,7 +66,11 @@ function hear(message: ToUi | ForAsker): void {
   if (message.type === "open-url") return openNow(message.url);
   if (message.type === "copy-text") return copied(message.text);
   if (message.type === "download") return download(message.name, message.contents);
-  if (message.type === "state") apps = message.apps;
+  if (message.type === "state") {
+    apps = message.apps;
+    if (justPaired && message.place === "pond" && !message.recovery) ask({ type: "recovery-code" });
+    justPaired = false;
+  }
   tell(message);
 }
 
@@ -98,6 +105,8 @@ async function recover(): Promise<void> {
   } catch {
     return unpaired("That recovery code doesn't work");
   }
+  // Spent now, so the owner gets a new one.
+  justPaired = true;
   document.getElementById("unpaired")?.toggleAttribute("hidden", true);
   listen();
 }

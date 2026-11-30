@@ -444,6 +444,33 @@ main {
   margin: 0.5rem 0 0 1.5rem;
 }
 
+.pairing-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* A Pond has no switches above its devices, so they line up with the section. */
+#devices-note:not([hidden]) ~ .phone-pairing {
+  margin-left: 0;
+}
+
+#new-recovery-code {
+  align-self: flex-start;
+}
+
+.recovery-code {
+  display: block;
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 1.15rem/1.4 ui-monospace, monospace;
+  letter-spacing: 0.05em;
+  text-align: center;
+  user-select: all;
+}
+
 .paired-phones {
   display: flex;
   flex-direction: column;

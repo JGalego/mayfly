@@ -31,6 +31,8 @@ import { passwordCard, PASSWORD_SHOWN_MS } from "./password-card.ts";
 import { hidePersonPassword, offerEmail, renderPeople, renderShare, savedPerson, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
 import { renderMail, savedMail, setUpMail } from "./mail.ts";
 import { qrCode } from "./qr.ts";
+import { renderPlace } from "./place.ts";
+import { renderRecovery, setUpRecovery, showRecoveryCode } from "./recovery.ts";
 import { onPhone } from "../../../core/phone.ts";
 import { phonePageUrl } from "../phone-creation.ts";
 import type { PhoneView } from "../../../engine/engine.ts";
@@ -260,6 +262,8 @@ element<HTMLInputElement>("phone-creation").addEventListener("change", (event) =
   post({ type: "phone-creation", on: (event.target as HTMLInputElement).checked });
 });
 element("pair-phone").addEventListener("click", () => post({ type: "pair-phone" }));
+element("pair-owner").addEventListener("click", () => post({ type: "pair-phone", owner: true }));
+setUpRecovery(post);
 element<HTMLInputElement>("phone-access").addEventListener("change", (event) => {
   phoneSwitching = true;
   post({ type: "phone", on: (event.target as HTMLInputElement).checked });
@@ -280,6 +284,8 @@ function receive(message: ToUi): void {
     case "progress":
       if (state !== undefined) state = { ...state, working: message.working };
       return render();
+    case "recovery-code":
+      return showRecoveryCode(message.code);
     case "pairing":
       return showPairing(message);
     case "code":
@@ -757,8 +763,10 @@ function draw(): void {
   element("settings").hidden = view.kind !== "settings";
   developer.checked = state.developer;
   element<HTMLInputElement>("autostart").checked = state.autostart;
+  renderPlace(state);
   renderPhoneSetting(state);
   renderPhoneCreation(state);
+  renderRecovery(state);
   if (view.kind === "settings") renderSettings(state, view.tab);
   else renderChat(state, app);
   renderStatusbar(state, app, health);
@@ -793,12 +801,12 @@ function renderPhoneCreation({ phoneHost, phoneCreation, phones }: State): void 
   pairedBefore = phones.length;
 }
 
-function pairedPhone({ id, name, pairedAt }: PhoneView): HTMLLIElement {
+function pairedPhone({ id, name, pairedAt, owner }: PhoneView): HTMLLIElement {
   const forget = h("button", "secondary destructive with-icon", icon("trash"), "Forget");
   forget.type = "button";
   forget.addEventListener("click", () => post({ type: "forget-phone", id }));
-  const facts = h("div", "person-facts", h("span", "person-email", name), h("span", "quiet", `Paired ${new Date(pairedAt).toLocaleDateString()}`));
-  return h("li", "phone-card", icon("phone"), facts, focusKeys(forget, `phone:${id}`));
+  const facts = h("div", "person-facts", h("span", "person-email", name), h("span", "quiet", `${owner === true ? "Yours · " : ""}Paired ${new Date(pairedAt).toLocaleDateString()}`));
+  return h("li", "phone-card", icon(owner === true ? "key" : "phone"), facts, focusKeys(forget, `phone:${id}`));
 }
 
 /** The pairing code, as a QR code for the phone's camera, until it expires. Never as text: it works once, for whoever has it. */

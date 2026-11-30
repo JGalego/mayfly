@@ -168,13 +168,17 @@
       <div id="settings-body">
         <div id="settings-general-tab" class="settings-page" role="tabpanel" aria-labelledby="settings-tab-general">
           <section>
-            <h2>Phone</h2>
-            <label class="check"><input id="phone-access" type="checkbox" aria-describedby="phone-note"> Open apps from my phone</label>
+            <h2 id="phone-heading">Phone</h2>
+            <p id="devices-note" class="hint" hidden></p>
+            <label id="phone-access-row" class="check"><input id="phone-access" type="checkbox" aria-describedby="phone-note"> Open apps from my phone</label>
             <p id="phone-note" class="hint"></p>
-            <label class="check"><input id="phone-creation" type="checkbox" aria-describedby="phone-creation-note"> Make apps from my phone</label>
+            <label id="phone-creation-row" class="check"><input id="phone-creation" type="checkbox" aria-describedby="phone-creation-note"> Make apps from my phone</label>
             <p id="phone-creation-note" class="hint"></p>
             <div id="phone-pairing" class="phone-pairing" hidden>
-              <button id="pair-phone" class="secondary" type="button" data-icon="phone">Pair a phone</button>
+              <div class="pairing-buttons">
+                <button id="pair-phone" class="secondary" type="button" data-icon="phone">Pair a phone</button>
+                <button id="pair-owner" class="secondary" type="button" data-icon="key" hidden>Pair a device of yours</button>
+              </div>
               <div id="pairing" class="pairing" hidden>
                 <div id="pairing-qr"></div>
                 <p class="quiet">Scan it with the phone's camera within 5 minutes</p>
@@ -182,11 +186,16 @@
               <ul id="paired-phones" class="paired-phones" aria-label="Paired phones"></ul>
             </div>
           </section>
+          <section id="recovery" hidden>
+            <h2>Recovery code</h2>
+            <p id="recovery-hint" class="hint"></p>
+            <button id="new-recovery-code" class="secondary" type="button" data-icon="key">Make a recovery code</button>
+          </section>
           <section>
             <h2>Advanced</h2>
             <label class="check"><input id="developer" type="checkbox" aria-describedby="developer-hint"> Enable developer mode</label>
             <p id="developer-hint" class="hint">Shows each app's code and versions plus logs and usage</p>
-            <label class="check"><input id="autostart" type="checkbox" aria-describedby="autostart-hint"> Start stopped apps automatically</label>
+            <label id="autostart-row" class="check"><input id="autostart" type="checkbox" aria-describedby="autostart-hint"> Start stopped apps automatically</label>
             <p id="autostart-hint" class="hint">When Podman Desktop opens</p>
           </section>
           <section>
@@ -237,7 +246,7 @@
           </section>
           <section>
             <h2>Tailscale</h2>
-            <p class="hint">Each person needs this computer shared with them in Tailscale</p>
+            <p id="tailscale-hint" class="hint">Each person needs this computer shared with them in Tailscale</p>
             <button id="share-tailscale" class="secondary add-model" type="button" data-icon-after="external">Share this computer in Tailscale</button>
           </section>
         </div>
@@ -344,6 +353,18 @@
         <div class="editor-actions">
           <button value="keep" class="quiet-button" autofocus data-icon="close">Cancel</button>
           <button id="confirm-deploy" value="deploy" class="primary" data-icon="rocket">Deploy</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="recovery-dialog" aria-labelledby="recovery-title">
+      <form method="dialog">
+        <h2 id="recovery-title">Your recovery code</h2>
+        <code id="recovery-code-text" class="recovery-code"></code>
+        <p class="quiet">Write it down and keep it apart from your devices</p>
+        <p class="quiet">It shows only now and pairs a device of yours when every other is gone</p>
+        <div class="editor-actions">
+          <button id="copy-recovery-code" type="button" class="quiet-button" data-icon="copy">Copy</button>
+          <button value="done" class="primary" autofocus data-icon="check">Done</button>
         </div>
       </form>
     </dialog>

@@ -25,6 +25,12 @@ describe("the owner's page", () => {
     assert.match(page, /id="recovery-code"/);
   });
 
+  it("gives every element an id of its own, the tab's and the owner page's alike", () => {
+    const ids = [...ownerIndex(tab, unpaired).matchAll(/\sid="([^"]+)"/g)].map(([, id]) => id);
+
+    assert.deepEqual(ids.filter((id, at) => ids.indexOf(id) !== at), []);
+  });
+
   it("says what it can't find, should the tab's page change", () => {
     assert.throws(() => ownerIndex("<!doctype html>", unpaired), /no \{\{cspSource\}\}/);
   });
