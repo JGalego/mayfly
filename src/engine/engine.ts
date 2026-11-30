@@ -12,6 +12,7 @@ import { parseAppName } from "../core/manifest.ts";
 import { PortTaken, type ContainerHealth, type ModelProvider, type PhoneNetworkStatus, type Ports } from "./ports.ts";
 import { chosenPassword, newPassword, newSecret } from "./secrets.ts";
 import { allowedGroups, EMAIL, findPerson, peopleOf, sharing, withNewPassword, withoutPerson, withPerson } from "./people.ts";
+import { providersOf, providerView, withoutProvider, withProvider, type NewProvider, type ProviderView } from "./providers.ts";
 import { CODE_REFUSED, codeWorks, offerPairing, phoneWith, withDevice, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
 import { newRecoveryCode, RECOVERY_REFUSED, recoveryWorks, withoutRecovery } from "./recovery.ts";
 import { closing, phoneDoors } from "./phone-doors.ts";
@@ -108,6 +109,12 @@ export interface AppView {
   readonly backups: readonly Backup[];
 }
 
+/** The providers people may sign in through, and where each sends them back to, which the owner registers with it. */
+export interface SignInView {
+  readonly providers: readonly ProviderView[];
+  readonly callback: string;
+}
+
 export interface Engine {
   /** Has a model write an app for the description, and runs it behind sign-in once an attempt passes. Every attempt is kept. */
   create(description: string, options?: { readonly model?: string | null; readonly watch?: Watcher; readonly files?: readonly FileData[] }): Promise<AppView>;
@@ -173,6 +180,12 @@ export interface Engine {
   removePerson(email: string): Promise<void>;
   /** Lets someone open an app, or no longer, from the moment it runs again. */
   share(name: string, email: string, shared: boolean): Promise<AppView>;
+  /** The providers people may sign in through, and where each sends them back to, which the owner registers with it. */
+  signIn(): Promise<SignInView>;
+  /** Adds a provider people may sign in through, as the owner registered Mayfly with it. */
+  addProvider(provider: NewProvider): Promise<ProviderView>;
+  /** Removes a provider: no one signs in through it again. */
+  removeProvider(id: string): Promise<void>;
   /** What the model has spent on every app, including removed ones and attempts that failed. */
   spent(): Promise<Usage>;
   /** Every call to a model, oldest first, removed apps' included. */
@@ -1119,6 +1132,23 @@ export function createEngine({ store, deployer, observer, identity, models, buil
         const shared = sharedWith(before, email);
         await applyAccess(withoutPerson(before, email), shared, true);
       });
+    },
+
+    async signIn() {
+      const state = await store.load();
+      return { providers: providersOf(state).map(providerView), callback: identity.callback(signInPortOf(state), state.phoneHost) };
+    },
+
+    addProvider(input) {
+      return changing(async () => {
+        const { state, provider } = withProvider(withOwner(await store.load()), input);
+        await applyAccess(state, [], true);
+        return providerView(provider);
+      });
+    },
+
+    removeProvider(id) {
+      return changing(async () => applyAccess(withoutProvider(await store.load(), id), [], true));
     },
 
     share(name, email, shared) {

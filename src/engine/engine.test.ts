@@ -1095,6 +1095,30 @@ function loginUrlOf(objects: readonly KubeObject[]): string | undefined {
   return objects.find((o): o is ConfigMap => o.kind === "ConfigMap")?.data.OAUTH2_PROXY_LOGIN_URL;
 }
 
+describe("signing in through providers", () => {
+  it("starts sign-in again with a provider added or removed, and runs no app again", async () => {
+    const { engine, deployed, synced } = setUp([reply("lunch")]);
+    await engine.create("split lunch bills");
+    const deploys = deployed.length;
+
+    const google = await engine.addProvider({ name: "Google", issuer: "https://accounts.google.com", clientId: "id", clientSecret: "secret" });
+    const shown = await engine.signIn();
+    const syncedWith = synced.at(-1)?.providers?.map((provider) => provider.id);
+    await engine.removeProvider("google");
+
+    assert.deepEqual(shown.providers, [google]);
+    assert.deepEqual(syncedWith, ["google"]);
+    assert.deepEqual(synced.at(-1)?.providers, []);
+    assert.equal(deployed.length, deploys);
+  });
+
+  it("says where providers send people back to", async () => {
+    const { engine } = setUp([]);
+
+    assert.equal((await engine.signIn()).callback, "http://localhost:5556/dex/callback");
+  });
+});
+
 describe("sharing apps with people", () => {
   it("tells sign-in about someone new, and runs no app again", async () => {
     const { engine, deployed, synced } = setUp([reply("lunch")]);
@@ -1525,6 +1549,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
       proxy: { OAUTH2_PROXY_CLIENT_ID: "fake", OAUTH2_PROXY_LOGIN_URL: `http://localhost:${port}/dex/auth` },
       endSessionUrl: `http://localhost:${port}/dex/logout`,
     }),
+    callback: (port, phoneHost) => (phoneHost === null ? `http://localhost:${port}/dex/callback` : `https://${phoneHost}:${port + 20000}/dex/callback`),
   };
   const models = (id: string | null): ModelProvider => ({
     name: named(id),

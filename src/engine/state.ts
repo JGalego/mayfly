@@ -155,6 +155,20 @@ export interface State {
   readonly stillServed?: readonly number[];
   /** The hash of the code that pairs an owner's device when every other is gone. Never the code. */
   readonly recoveryHash?: string;
+  /** The providers people may sign in through beside their email and password, as the owner chose them. */
+  readonly providers?: readonly SignInProvider[];
+}
+
+/** An OpenID Connect provider people sign in through, as the owner registered Mayfly with it. */
+export interface SignInProvider {
+  /** The sign-in service's name for it, from its own: lower case letters, digits and dashes. */
+  readonly id: string;
+  /** What the sign-in page calls it, such as "Google". */
+  readonly name: string;
+  /** Where the provider says how to sign in with it, under /.well-known/openid-configuration. */
+  readonly issuer: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
 }
 
 export const EMPTY_STATE: State = { owner: null, people: [], apps: [], spent: NO_USAGE, calls: [], phoneHost: null, signInPort: null, phones: [] };

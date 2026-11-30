@@ -15,6 +15,7 @@ const state: ToUi = {
   apps: [],
   owner: "me@example.com",
   people: [],
+  signIn: { providers: [], callback: "https://mayfly.tail1a2b.ts.net:25556/dex/callback" },
   models: [],
   defaultModel: "openai",
   spent: NO_USAGE,

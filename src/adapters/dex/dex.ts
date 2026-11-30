@@ -4,6 +4,7 @@ import { writableClaim } from "../../core/claim.ts";
 import { HARDENED, LOOPBACK } from "../../core/hardening.ts";
 import type { ConfigMap, KubeObject, Pod, Secret, Volume, VolumeMount } from "../../core/kube.ts";
 import { mayflyName, SIGN_IN } from "../../core/names.ts";
+import { onPhone } from "../../core/phone.ts";
 import { execProbe } from "../../core/probe.ts";
 import { PASSWORD_PAGE } from "./password-page.ts";
 
@@ -30,6 +31,8 @@ const PORT = 5556;
 export const PREFERRED_SIGN_IN_PORT = PORT;
 // Inside a pod, localhost is the pod itself, so auth proxies reach Dex by name on the Mayfly network.
 const ON_NETWORK = `http://${NAME}:${PORT}/dex`;
+// The group a provider's sign-in carries starts with this and a dash, then the email: what each app lets in.
+const EMAIL_GROUP = "email";
 
 export interface DexUser {
   readonly email: string;
@@ -46,9 +49,21 @@ export interface DexClient {
   readonly postLogoutRedirectUris: readonly string[];
 }
 
+/** A provider people sign in through, which Dex sends them to and hears back from at the redirect URI. */
+export interface DexProvider {
+  readonly id: string;
+  readonly name: string;
+  readonly issuer: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly redirectUri: string;
+}
+
 export interface DexInput {
   readonly users: readonly DexUser[];
   readonly clients: readonly DexClient[];
+  /** Providers people may sign in through beside their email and password. */
+  readonly providers?: readonly DexProvider[];
   /** An SVG logo for the sign-in page, which otherwise shows Dex's own. */
   readonly logo?: string;
   /** The loopback port people sign in on. */
@@ -58,7 +73,7 @@ export interface DexInput {
 }
 
 /** The local identity provider: a pod published on loopback, configured from a Secret, its sign-in page named for Mayfly. */
-export async function buildDex({ users, clients, logo, port = PREFERRED_SIGN_IN_PORT, sessionKey }: DexInput): Promise<KubeObject[]> {
+export async function buildDex({ users, clients, providers = [], logo, port = PREFERRED_SIGN_IN_PORT, sessionKey }: DexInput): Promise<KubeObject[]> {
   const frontend = logo === undefined ? { issuer: "Mayfly", dir: WEB } : { issuer: "Mayfly", dir: WEB, logoURL: LOGO };
   const config = {
     issuer: issuerOn(port),
@@ -70,6 +85,7 @@ export async function buildDex({ users, clients, logo, port = PREFERRED_SIGN_IN_
     enablePasswordDB: true,
     staticPasswords: await Promise.all(users.map(staticPassword)),
     staticClients: clients.map(staticClient),
+    ...(providers.length === 0 ? {} : { connectors: providers.map(connector) }),
   };
   const brand: ConfigMap[] = logo === undefined ? [] : [{ apiVersion: "v1", kind: "ConfigMap", metadata: { name: BRAND }, data: { "logo.svg": logo } }];
   return [configSecret(config), pages(), ...brand, writableClaim(DATA, "64Mi"), dexPod(brand.length > 0, port, sessionKey !== undefined)];
@@ -78,6 +94,26 @@ export async function buildDex({ users, clients, logo, port = PREFERRED_SIGN_IN_
 /** One sign-in serves every app, on each device, until it ends. "Remember me" starts ticked: these are the owner's own devices. */
 function sessionsWith(cookieEncryptionKey: string) {
   return { absoluteLifetime: SESSION_LIFETIME, validIfNotUsedFor: SESSION_IDLE, rememberMeCheckedByDefault: true, cookieEncryptionKey, ssoSharedWithDefault: "all" };
+}
+
+/**
+ * A provider, as Dex signs people in through it. Dex gives each sign-in the group its verified email makes, which apps shared with
+ * that email let in, and nothing the provider says of groups: Dex reads them only when told to, so no provider can claim the
+ * owner's, or anyone's.
+ */
+function connector({ id, name, issuer, clientId, clientSecret, redirectUri }: DexProvider) {
+  return {
+    type: "oidc",
+    id,
+    name,
+    config: { issuer, clientID: clientId, clientSecret, redirectURI: redirectUri, claimModifications: { newGroupFromClaims: [{ claims: ["email"], prefix: EMAIL_GROUP, delimiter: "-" }] } },
+  };
+}
+
+/** Where a provider sends people back to Dex: on the private network's name while phone access is on, which every browser reaches, or else on loopback. */
+export function dexCallback(port: number, phoneHost: string | null): string {
+  const local = `${issuerOn(port)}/callback`;
+  return phoneHost === null ? local : onPhone(local, phoneHost);
 }
 
 /** Pages of Dex's own, changed for Mayfly, which replace Dex's one by one. */
@@ -148,8 +184,9 @@ function dexPod(branded: boolean, port: number, sessions: boolean): Pod {
           name: "dex",
           image: IMAGE,
           args: ["dex", "serve", "/etc/dex/config.yaml"],
+          // Dex fills in $VARIABLES in its settings unless told not to, which would change a provider's secret that holds a $.
           // Dex 2.46 keeps sessions behind a feature flag.
-          ...(sessions ? { env: [{ name: "DEX_SESSIONS_ENABLED", value: "true" }] } : {}),
+          env: [{ name: "DEX_EXPAND_ENV", value: "false" }, ...(sessions ? [{ name: "DEX_SESSIONS_ENABLED", value: "true" }] : [])],
           ports: [{ containerPort: PORT, hostPort: port, hostIP: LOOPBACK }],
           volumeMounts: mounts,
           livenessProbe: execProbe(["wget", "-q", "--spider", `http://127.0.0.1:${PORT}/dex/healthz`]),

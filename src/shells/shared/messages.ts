@@ -1,4 +1,5 @@
-import type { AppView, PhoneView, ServiceHealth } from "../../engine/engine.ts";
+import type { AppView, PhoneView, ServiceHealth, SignInView } from "../../engine/engine.ts";
+import type { NewProvider } from "../../engine/providers.ts";
 import type { ModelCall } from "../../engine/state.ts";
 import type { Step } from "../../engine/step.ts";
 import type { Usage } from "../../engine/usage.ts";
@@ -73,6 +74,9 @@ export type FromUi =
   | { readonly type: "remove-mail" }
   /** Lets someone open an app, or no longer. */
   | { readonly type: "share"; readonly app: string; readonly email: string; readonly shared: boolean }
+  /** A provider people may sign in through, as the owner registered Mayfly with it. */
+  | { readonly type: "add-provider"; readonly provider: NewProvider }
+  | { readonly type: "remove-provider"; readonly id: string }
   | { readonly type: "developer"; readonly on: boolean }
   | { readonly type: "health" }
   | { readonly type: "ledger" }
@@ -129,6 +133,8 @@ export type ToUi =
       readonly owner: string;
       /** Everyone the owner can share apps with, by email. */
       readonly people: readonly string[];
+      /** The providers people may sign in through, never with their secrets, and where they send people back to. */
+      readonly signIn: SignInView;
       readonly models: readonly ModelView[];
       /** The model new apps use. */
       readonly defaultModel: string;
@@ -168,7 +174,7 @@ export type ToUi =
   | { readonly type: "code"; readonly app: string; readonly version: string; readonly routes: string; readonly thinking: string }
   | { readonly type: "notice"; readonly text: string }
   /** A form's save went through, so the page can close it: until then it keeps what was typed. */
-  | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" }
+  | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" | "provider" }
   /** The phone page's link with a pairing code, for the computer to show as a QR code until it expires. */
   | { readonly type: "pairing"; readonly url: string; readonly expires: number }
   /** Asks the owner whether to email someone about what just changed for them. */

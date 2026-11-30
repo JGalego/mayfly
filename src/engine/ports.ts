@@ -89,6 +89,8 @@ export interface IdentitySource {
   stop(): Promise<void>;
   /** How an app signs people in on this port, and out again. */
   settingsFor(app: App, port: number): SignInSettings;
+  /** Where a provider sends people back to after they sign in with it, for the owner to register with the provider. */
+  callback(port: number, phoneHost: string | null): string;
 }
 
 /** A piece of what the person says to the model: text, or an image, in base64. */

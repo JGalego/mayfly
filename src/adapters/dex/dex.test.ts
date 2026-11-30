@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ConfigMap, KubeObject, PersistentVolumeClaim, Pod, Secret } from "../../core/kube.ts";
-import { buildDex } from "./dex.ts";
+import { EMAIL_GROUP_PREFIX } from "../../engine/people.ts";
+import { buildDex, dexCallback } from "./dex.ts";
 
 const KEY = "k".repeat(32);
 
@@ -27,7 +28,10 @@ describe("Dex as Mayfly runs it", () => {
       cookieEncryptionKey: KEY,
       ssoSharedWithDefault: "all",
     });
-    assert.deepEqual(podOf(objects).spec.containers[0]?.env, [{ name: "DEX_SESSIONS_ENABLED", value: "true" }]);
+    assert.deepEqual(podOf(objects).spec.containers[0]?.env, [
+      { name: "DEX_EXPAND_ENV", value: "false" },
+      { name: "DEX_SESSIONS_ENABLED", value: "true" },
+    ]);
   });
 
   it("signs people in on its own password page, changed so an eye shows the password", async () => {
@@ -49,7 +53,26 @@ describe("Dex as Mayfly runs it", () => {
     const objects = await buildDex({ users: [], clients: [] });
 
     assert.equal(configOf(objects).sessions, undefined);
-    assert.equal(podOf(objects).spec.containers[0]?.env, undefined);
+    assert.deepEqual(podOf(objects).spec.containers[0]?.env, [{ name: "DEX_EXPAND_ENV", value: "false" }]);
+  });
+
+  it("signs people in through each provider, which adds the group of their email and none of its own", async () => {
+    const provider = { id: "google", name: "Google", issuer: "https://accounts.google.com", clientId: "id", clientSecret: "s$cret", redirectUri: "https://mayfly.tail1a2b.ts.net:25556/dex/callback" };
+    const objects = await buildDex({ users: [], clients: [], providers: [provider] });
+    const [connector] = configOf(objects).connectors as { type: string; id: string; name: string; config: Record<string, unknown> }[];
+    const [newGroup] = (connector?.config.claimModifications as { newGroupFromClaims: { claims: string[]; prefix: string; delimiter: string }[] }).newGroupFromClaims;
+
+    assert.deepEqual([connector?.type, connector?.id, connector?.name], ["oidc", "google", "Google"]);
+    assert.equal(connector?.config.insecureEnableGroups, undefined);
+    assert.deepEqual(connector?.config, { ...connector?.config, issuer: "https://accounts.google.com", clientID: "id", clientSecret: "s$cret", redirectURI: provider.redirectUri });
+    assert.deepEqual(newGroup?.claims, ["email"]);
+    assert.equal(`${newGroup?.prefix}${newGroup?.delimiter}`, EMAIL_GROUP_PREFIX);
+    assert.equal(configOf(await buildDex({ users: [], clients: [] })).connectors, undefined);
+  });
+
+  it("has providers send people back where every browser reaches it: the private network's name while phone access is on", () => {
+    assert.equal(dexCallback(5556, "mayfly.tail1a2b.ts.net"), "https://mayfly.tail1a2b.ts.net:25556/dex/callback");
+    assert.equal(dexCallback(5557, null), "http://localhost:5557/dex/callback");
   });
 });
 

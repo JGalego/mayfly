@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { RecordedFailure, Stopped, type AppView, type Engine, type PhoneView } from "../../engine/engine.ts";
-import type { ModelCall } from "../../engine/state.ts";
+import type { ModelCall, SignInProvider } from "../../engine/state.ts";
 import type { Step, Watcher } from "../../engine/step.ts";
 import { createController } from "./controller.ts";
 import type { Examination } from "./doctor.ts";
@@ -34,6 +34,28 @@ const thinking = (text: string): Step => ({ kind: "thinking", text });
 const ANSWER_MS = 1000;
 
 describe("the Mayfly panel's controller", () => {
+  it("adds a provider to sign in through, and shows it without its secret, and removes it", async () => {
+    const { handle, posted, calls } = setUp({ apps: [lunch] });
+
+    await handle({ type: "add-provider", provider: { name: "Google", issuer: "https://accounts.google.com", clientId: "id", clientSecret: "secret" } });
+    const shown = posted.filter((message): message is Extract<ToUi, { type: "state" }> => message.type === "state").at(-1);
+    await handle({ type: "remove-provider", id: "google" });
+
+    assert.ok(posted.some((message) => message.type === "form-saved" && message.form === "provider"));
+    assert.deepEqual(shown?.signIn.providers, [{ id: "google", name: "Google", issuer: "https://accounts.google.com", clientId: "id" }]);
+    assert.doesNotMatch(JSON.stringify(posted), /"secret"/);
+    assert.deepEqual(calls.slice(-2), ["add provider Google", "remove provider google"]);
+  });
+
+  it("takes a provider only with every part as text", async () => {
+    const { handle, calls } = setUp({ apps: [lunch] });
+
+    await handle({ type: "add-provider", provider: { name: "Google", issuer: "https://accounts.google.com", clientId: 7, clientSecret: "secret" } });
+    await handle({ type: "add-provider" });
+
+    assert.ok(!calls.some((call) => call.startsWith("add provider")));
+  });
+
   it("shows the apps, who signs in, the models and whether their keys are saved, and the tokens spent", async () => {
     const { handle, posted } = setUp({ apps: [lunch] });
 
@@ -44,6 +66,7 @@ describe("the Mayfly panel's controller", () => {
       apps: [lunch],
       owner: owner.email,
       people: [],
+      signIn: { providers: [], callback: "https://mayfly.tail1a2b.ts.net:25556/dex/callback" },
       models: [{ ...openai, label: "OpenAI · gpt-6.2-sol", hasApiKey: true }],
       defaultModel: "openai",
       spent: { input: 500, output: 80, thinking: 0 },
@@ -1047,6 +1070,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
   let autostart = false;
   let recovery = false;
   const shownCodes: string[] = [];
+  let providers: SignInProvider[] = [];
   let finish = (): void => {};
   const created = new Promise<void>((resolve) => (finish = resolve));
   const engine: Engine = {
@@ -1187,6 +1211,17 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       calls.push(`share ${name} ${email} ${shared}`);
       apps = apps.map((app) => (app.name === name ? { ...app, people: shared ? [...app.people, email] : app.people.filter((other) => other !== email) } : app));
       return { ...lunch, people: shared ? [email] : [] };
+    },
+    signIn: async () => ({ providers: providers.map(({ clientSecret: _secret, ...view }) => view), callback: "https://mayfly.tail1a2b.ts.net:25556/dex/callback" }),
+    addProvider: async (provider) => {
+      calls.push(`add provider ${provider.name}`);
+      const added = { ...provider, id: provider.name.toLowerCase() };
+      providers.push(added);
+      return { id: added.id, name: added.name, issuer: added.issuer, clientId: added.clientId };
+    },
+    removeProvider: async (id) => {
+      calls.push(`remove provider ${id}`);
+      providers = providers.filter((provider) => provider.id !== id);
     },
   };
   /** The files the person saved, unless they cancel the dialog. */

@@ -1,4 +1,5 @@
 import { RecordedFailure, Stopped, type AppView, type Engine, type ServiceHealth } from "../../engine/engine.ts";
+import type { NewProvider } from "../../engine/providers.ts";
 import type { Step, Watcher } from "../../engine/step.ts";
 import { problemWithFiles, type FileData } from "../../engine/attachments.ts";
 import { onPhone } from "../../core/phone.ts";
@@ -121,6 +122,10 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return session.post({ type: "notice", text: "The new password is on your clipboard" });
     case "add-person":
       return addPerson(request.email, session);
+    case "add-provider":
+      return addProvider(request.provider, session);
+    case "remove-provider":
+      return removeProvider(request.id, session);
     case "remove-person":
       return removePerson(request.email, session);
     case "email":
@@ -497,6 +502,21 @@ async function newRecoveryCode(session: Session): Promise<void> {
 }
 
 // Adding, removing and sharing run apps again, so like other work they wait their turn.
+// Sign-in starts again with a provider added or removed, which work under way may be waiting on, as it does with people.
+async function addProvider(provider: NewProvider, session: Session): Promise<void> {
+  if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
+  const added = await session.engine.addProvider(provider);
+  note(session, "info", `Added ${added.name} for signing in`);
+  await settle(Promise.resolve(), session, `${added.name} is on the sign-in page`, "provider");
+}
+
+async function removeProvider(id: string, session: Session): Promise<void> {
+  if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
+  await session.engine.removeProvider(id);
+  note(session, "info", "Removed a provider for signing in");
+  await showState(session);
+}
+
 async function addPerson(email: string, session: Session): Promise<void> {
   if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
   const person = await session.engine.addPerson(email);
@@ -600,6 +620,7 @@ async function showState(session: Session): Promise<void> {
     apps: await session.engine.list(),
     owner: (await session.engine.owner()).email,
     people: await session.engine.people(),
+    signIn: await session.engine.signIn(),
     models: await modelViews(session),
     defaultModel: session.settings.models().default,
     spent: await session.engine.spent(),
@@ -641,6 +662,15 @@ function readRequest(message: unknown): FromUi | undefined {
     case "add-person":
     case "remove-person":
       return typeof email === "string" ? { type, email } : undefined;
+    case "add-provider": {
+      const provider = fields.provider as Record<string, unknown> | null | undefined;
+      const parts = ["name", "issuer", "clientId", "clientSecret"].map((key) => provider?.[key]);
+      if (!parts.every((part): part is string => typeof part === "string" && part.length <= MAX_REQUEST)) return undefined;
+      const [called, issuer, clientId, clientSecret] = parts as [string, string, string, string];
+      return { type, provider: { name: called, issuer, clientId, clientSecret } };
+    }
+    case "remove-provider":
+      return typeof id === "string" ? { type, id } : undefined;
     case "email":
       if (typeof email !== "string") return undefined;
       if (about === "welcome" || about === "new-password") return { type, about, email };
