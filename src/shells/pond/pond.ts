@@ -1,0 +1,217 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { dexIdentity } from "../../adapters/dex/dex-identity.ts";
+import { fileStore } from "../../adapters/files/file-store.ts";
+import { readJson, writeJson } from "../../adapters/json-file/json-file.ts";
+import { jsonFileStore } from "../../adapters/json-file/json-file-store.ts";
+import { podmanBuilder } from "../../adapters/podman/podman-builder.ts";
+import { podmanData } from "../../adapters/podman/podman-data.ts";
+import { imageExists, podmanDeployer, podmanObserver, versions } from "../../adapters/podman/podman.ts";
+import { send, verify } from "../../adapters/smtp/smtp.ts";
+import { tailscaleNetwork } from "../../adapters/tailscale/tailscale.ts";
+import { createEngine, phoneNotReady, type Engine } from "../../engine/engine.ts";
+import type { PhoneNetwork } from "../../engine/ports.ts";
+import { createController, type ControllerPorts } from "../shared/controller.ts";
+import { examine } from "../shared/doctor.ts";
+import { LOGO } from "../shared/mail-html.ts";
+import type { FromUi } from "../shared/messages.ts";
+import { configuredModel, probe } from "../shared/model-provider.ts";
+import { openPages } from "../shared/pages.ts";
+import { phoneCreation, phonePageUrl } from "../shared/phone-creation.ts";
+import { pageFiles, startPhoneServer, type PhoneServer } from "../shared/phone-server.ts";
+import { RUNTIME_IMAGE } from "../shared/runtime-image.ts";
+import { FIRST_MODELS, modelFor, type Models } from "../shared/settings.ts";
+import { startControl } from "./control.ts";
+import { controlSocket, dataFolder } from "./paths.ts";
+import { secretsFile, type SecretsFile } from "./secrets.ts";
+
+// How often Mayfly looks whether Tailscale is ready to serve the owner's page, until it does.
+const NETWORK_MS = 15_000;
+// A Pond keeps these on: its page is the owner's only way in, and its apps run whether anyone is looking.
+const KEPT_ON: ReadonlySet<FromUi["type"]> = new Set(["phone", "phone-creation", "autostart"]);
+
+/** Where the bundle's own files are: the pages, the logo and the icon. */
+export interface Media {
+  readonly folder: string;
+  /** The version of Mayfly this is, so the apps run again when it changes. */
+  readonly version: string;
+}
+
+/** Runs Mayfly on a Pond: headless, for the owner's devices over Tailscale, and for setup and the health check on a local socket. */
+export async function startPond({ folder, version }: Media, env: NodeJS.ProcessEnv = process.env): Promise<{ stop(): Promise<void> }> {
+  const data = dataFolder(env);
+  const secrets = secretsFile(join(data, "secrets.json"));
+  const settings = await settingsFile(join(data, "settings.json"));
+  const phoneNetwork = tailscaleNetwork();
+  const engine = createEngine({
+    store: jsonFileStore(join(data, "state.json")),
+    deployer: podmanDeployer,
+    observer: podmanObserver,
+    identity: dexIdentity(await readFile(join(folder, "logo.svg"), "utf8")),
+    models: (id) => configuredModel(modelFor(settings.models(), id), secrets.keys),
+    builder: podmanBuilder(RUNTIME_IMAGE),
+    data: podmanData(RUNTIME_IMAGE),
+    files: fileStore(join(data, "files")),
+    phoneNetwork,
+  });
+  const pages = openPages();
+  let server: PhoneServer | undefined;
+  const page = phoneCreation({
+    startServer: async (candidates) => {
+      server = await startPhoneServer(
+        {
+          handle: (message) => handle(message),
+          pages,
+          phones: {
+            pair: async (code, name) => paired(await engine.pair(code, name)),
+            device: async (token) => {
+              const device = await engine.pairedPhone(token);
+              return device === null ? null : device.owner === true ? "owner" : "phone";
+            },
+            recover: async (code, name) => paired(await engine.recover(code, name)),
+          },
+          file: pageFiles(join(folder, "phone")),
+          ownerFile: pageFiles(join(folder, "owner")),
+        },
+        candidates,
+      );
+      return server;
+    },
+    network: { serve: (port, to) => engine.openDoor(port, to), stop: (port) => engine.closeDoor(port) },
+  });
+  const controller = createController(await controllerPorts({ engine, secrets, settings, phoneNetwork, page, tell: () => server }, pages.post, folder));
+  // Owner's devices and phones alike: who asked only decides whether a new app opens in Mayfly's tab, which a Pond hasn't.
+  const handle = (message: unknown): Promise<void> => {
+    const type = (message as { type?: unknown } | null)?.type;
+    if (typeof type === "string" && KEPT_ON.has(type as FromUi["type"])) return pages.post({ type: "error", text: "A Pond keeps this on" });
+    return controller(message, "phone");
+  };
+  // Settings lists the device at once, and stops showing the code it spent.
+  const paired = (token: string): string => {
+    void controller({ type: "ready" });
+    return token;
+  };
+  const online = keepOnline(engine, phoneNetwork, page);
+  const control = await startControl(controlSocket(env), {
+    healthy: async () => (await engine.phoneAccess().then(() => true, () => false)),
+    ownerPairing: async () => {
+      const host = await online.now();
+      if (typeof host !== "string") return host;
+      const { code, expires } = await engine.offerPairing(true);
+      return { url: `${phonePageUrl(host)}owner/#pair=${code}`, expires };
+    },
+    recoveryWorks: (code) => engine.recoveryWorks(code),
+  });
+  await engine.clearLeftovers().catch(() => undefined);
+  await runAgainIfUpdated(join(data, "apps-ran-with.json"), version, controller);
+  await controller({ type: "start-stopped" });
+  return {
+    async stop() {
+      online.stop();
+      await control.close();
+      await page.close();
+    },
+  };
+}
+
+/** Puts the apps and the owner's page on the tailnet as soon as Tailscale can serve them, and keeps looking until it can. */
+function keepOnline(engine: Engine, network: PhoneNetwork, page: { start(): Promise<void> }): { now(): Promise<string | { readonly problem: string }>; stop(): void } {
+  const now = async (): Promise<string | { readonly problem: string }> => {
+    try {
+      const host = (await engine.phoneAccess()) ?? (await turnOn(engine, network));
+      if (typeof host !== "string") return host;
+      await page.start();
+      return host;
+    } catch (error) {
+      return { problem: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  void now();
+  const timer = setInterval(() => void now(), NETWORK_MS);
+  return { now, stop: () => clearInterval(timer) };
+}
+
+async function turnOn(engine: Engine, network: PhoneNetwork): Promise<string | { readonly problem: string }> {
+  const status = await network.status();
+  if (status.state !== "ready") return { problem: phoneNotReady(status) };
+  return engine.turnOnPhone();
+}
+
+// Running apps keep the objects they started with, so a fix to how Mayfly runs apps reaches them only once they run again.
+async function runAgainIfUpdated(path: string, version: string, controller: (message: FromUi) => Promise<void>): Promise<void> {
+  if (((await readJson(path)) as { version?: string } | undefined)?.version === version) return;
+  await controller({ type: "updated" });
+  await writeJson(path, { version });
+}
+
+interface Services {
+  readonly engine: Engine;
+  readonly secrets: SecretsFile;
+  readonly settings: SettingsFile;
+  readonly phoneNetwork: PhoneNetwork;
+  readonly page: { start(): Promise<void> };
+  /** The page's server, which tells the device that asked what's for it alone. */
+  readonly tell: () => PhoneServer | undefined;
+}
+
+async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, tell }: Services, post: ControllerPorts["post"], folder: string): Promise<ControllerPorts> {
+  const icon = await readFile(join(folder, "icon.png"));
+  return {
+    engine,
+    post,
+    // The devices hear how work ended in the conversation. A Pond has no screen to notify.
+    notify: () => undefined,
+    openExternal: async (url) => tell()?.tell({ type: "open-url", url }),
+    copy: async (text) => tell()?.tell({ type: "copy-text", text }),
+    saveFile: async (name, contents) => (tell()?.tell({ type: "download", name, contents }) === true ? name : undefined),
+    doctor: (told) =>
+      examine(
+        {
+          podman: versions,
+          runtimeReady: () => imageExists(RUNTIME_IMAGE),
+          signIn: async () => (await engine.health()).find((service) => service.kind === "sign-in")?.containers.map((container) => container.state) ?? [],
+          models: () => Promise.all(settings.models().models.map((setting) => probe(setting, secrets.keys))),
+          phoneHost: () => engine.phoneAccess(),
+          phoneNetwork: () => phoneNetwork.status(),
+          strayVolumes: () => engine.strayVolumes(),
+        },
+        told,
+      ),
+    settings: {
+      models: settings.models,
+      saveModels: settings.saveModels,
+      developer: settings.developer,
+      saveDeveloper: settings.saveDeveloper,
+      autostart: () => true,
+      saveAutostart: async () => undefined,
+      phoneCreation: () => true,
+      savePhoneCreation: async () => undefined,
+    },
+    // Served from the start, and never stopped: it's the only way in.
+    phonePage: { start: () => page.start(), stop: async () => undefined },
+    keys: secrets.keys,
+    mail: { ...secrets.mail, verify, send: (account, message) => send(account, { ...message, images: [{ ...LOGO, content: icon }] }) },
+  };
+}
+
+interface SettingsFile {
+  models(): Models;
+  saveModels(models: Models): Promise<void>;
+  developer(): boolean;
+  saveDeveloper(on: boolean): Promise<void>;
+}
+
+/** The owner's choices, in a file beside the state, and in memory so the page always has them at hand. */
+async function settingsFile(path: string): Promise<SettingsFile> {
+  let saved = ((await readJson(path)) as { models?: Models; developer?: boolean } | undefined) ?? {};
+  const save = async (next: typeof saved): Promise<void> => {
+    saved = next;
+    await writeJson(path, next);
+  };
+  return {
+    models: () => saved.models ?? FIRST_MODELS,
+    saveModels: (models) => save({ ...saved, models }),
+    developer: () => saved.developer ?? false,
+    saveDeveloper: (on) => save({ ...saved, developer: on }),
+  };
+}

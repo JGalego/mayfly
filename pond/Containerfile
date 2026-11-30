@@ -1,0 +1,13 @@
+# Mayfly for a Pond: the files a Pond's image copies into /usr/lib/mayfly, and no runtime. Node comes with the Pond.
+# Build them with `npm run build:pond` first.
+FROM scratch
+
+ARG REVISION
+LABEL org.opencontainers.image.title="Mayfly for a Pond" \
+      org.opencontainers.image.description="Mayfly, headless, for a small box at home that the owner reaches from their devices." \
+      org.opencontainers.image.vendor="JGalego" \
+      org.opencontainers.image.source="https://github.com/JGalego/mayfly" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
+
+COPY dist /mayfly

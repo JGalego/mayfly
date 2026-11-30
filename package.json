@@ -12,7 +12,8 @@
     "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 \"test/integration/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "build:runtime": "runtime/build.sh",
-    "build:extension": "node src/shells/podman-desktop/build.ts"
+    "build:extension": "node src/shells/podman-desktop/build.ts",
+    "build:pond": "node src/shells/pond/build.ts"
   },
   "devDependencies": {
     "@podman-desktop/api": "1.31.0",
