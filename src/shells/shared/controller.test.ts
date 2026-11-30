@@ -55,6 +55,8 @@ describe("the Mayfly panel's controller", () => {
       mail: null,
       phoneCreation: false,
       phones: [],
+      place: "computer",
+      recovery: false,
     });
   });
 
@@ -453,6 +455,27 @@ describe("the Mayfly panel's controller", () => {
       await handle({ type: "pair-phone" });
 
       assert.deepEqual(posted.at(-1), { type: "pairing", url: "https://mayfly.tail1a2b.ts.net:38099/#pair=pairing-code", expires: 1234 });
+    });
+
+    it("shows a link to pair an owner's device on a Pond: the owner's page, with a one-time code", async () => {
+      const { handle, posted } = setUp({ apps: [lunch], place: "pond" });
+      await handle({ type: "phone", on: true });
+      await handle({ type: "phone-creation", on: true });
+
+      await handle({ type: "pair-phone", owner: true });
+
+      assert.deepEqual(posted.at(-1), { type: "pairing", url: "https://mayfly.tail1a2b.ts.net:38099/owner/#pair=pairing-code", expires: 1234 });
+    });
+
+    it("pairs no owner's device on a computer, where the owner has Mayfly's tab", async () => {
+      const { handle, posted, calls } = setUp({ apps: [lunch] });
+      await handle({ type: "phone", on: true });
+      await handle({ type: "phone-creation", on: true });
+
+      await handle({ type: "pair-phone", owner: true });
+
+      assert.deepEqual(posted.at(-1), { type: "error", text: "Pair an owner's device on a Pond" });
+      assert.ok(!calls.includes("offer an owner's pairing"));
     });
 
     it("pairs no phone while it's off", async () => {
@@ -937,6 +960,38 @@ function stateOf(message: ToUi | undefined) {
   return message?.type === "state" ? message : undefined;
 }
 
+describe("the recovery code", () => {
+  it("shows a new one to the device that asked, and says one is set", async () => {
+    const { handle, posted, shownCodes } = setUp({ apps: [lunch], place: "pond" });
+
+    await handle({ type: "recovery-code" });
+
+    assert.deepEqual(shownCodes, ["RECOV-ERYCO-DE000-00000-00000"]);
+    assert.equal(stateOf(posted.at(-1))?.recovery, true);
+    assert.ok(!JSON.stringify(posted).includes("RECOV-ERYCO"));
+  });
+
+  it("is made only where there is one, on a Pond", async () => {
+    const { handle, posted, shownCodes } = setUp({ apps: [lunch] });
+
+    await handle({ type: "recovery-code" });
+
+    assert.deepEqual(shownCodes, []);
+    assert.deepEqual(posted.at(-1), { type: "error", text: "Only a Pond has a recovery code" });
+  });
+
+  it("tells the page where Mayfly runs", async () => {
+    const onPond = setUp({ apps: [lunch], place: "pond" });
+    const onComputer = setUp({ apps: [lunch] });
+
+    await onPond.handle({ type: "ready" });
+    await onComputer.handle({ type: "ready" });
+
+    assert.equal(stateOf(onPond.posted.at(-1))?.place, "pond");
+    assert.equal(stateOf(onComputer.posted.at(-1))?.place, "computer");
+  });
+});
+
 interface Options {
   apps: AppView[];
   created?: AppView;
@@ -967,9 +1022,11 @@ interface Options {
   healthFails?: string;
   /** Why starting an app for Mayfly's own reasons fails. */
   startFails?: string;
+  /** Where Mayfly runs: the computer, unless a test says a Pond. */
+  place?: "computer" | "pond";
 }
 
-function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails, phoneTrouble, healthFails, startFails }: Options) {
+function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails, phoneTrouble, healthFails, startFails, place = "computer" }: Options) {
   let phoneHost: string | null = null;
   let trouble: string | null = null;
   let phoneCreation = false;
@@ -988,6 +1045,8 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
   let models: Models = { models: [openai], default: "openai" };
   let developer = developing;
   let autostart = false;
+  let recovery = false;
+  const shownCodes: string[] = [];
   let finish = (): void => {};
   const created = new Promise<void>((resolve) => (finish = resolve));
   const engine: Engine = {
@@ -1095,7 +1154,10 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     strayVolumes: async () => [],
     openDoor: async () => {},
     closeDoor: async () => {},
-    offerPairing: async () => ({ code: "pairing-code", expires: 1234 }),
+    offerPairing: async (owner) => {
+      if (owner === true) calls.push("offer an owner's pairing");
+      return { code: "pairing-code", expires: 1234 };
+    },
     pair: async () => "phone-token",
     pairedPhone: async () => null,
     phones: async () => phones,
@@ -1103,8 +1165,11 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       calls.push(`forget phone ${id}`);
       phones = phones.filter((phone) => phone.id !== id);
     },
-    newRecoveryCode: async () => "RECOV-ERYCO-DE000-00000-00000",
-    recoveryCodeSet: async () => false,
+    newRecoveryCode: async () => {
+      recovery = true;
+      return "RECOV-ERYCO-DE000-00000-00000";
+    },
+    recoveryCodeSet: async () => recovery,
     recoveryWorks: async () => false,
     recover: async () => "owner-token",
     people: async () => [...people.keys()],
@@ -1156,6 +1221,8 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       phoneCreation: () => phoneCreation,
       savePhoneCreation: async (on) => void (phoneCreation = on),
     },
+    place,
+    ...(place === "pond" ? { showRecoveryCode: async (code: string) => void shownCodes.push(code) } : {}),
     phonePage: {
       start: async () => void calls.push("serve the phone page"),
       stop: async () => {
@@ -1183,5 +1250,5 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     },
   });
   const mail = { account: () => account, verified, sent };
-  return { handle, posted, opened, copied, calls, savedKeys, models: () => models, finish, notes, mail, saved };
+  return { handle, posted, opened, copied, calls, savedKeys, models: () => models, finish, notes, mail, saved, shownCodes };
 }

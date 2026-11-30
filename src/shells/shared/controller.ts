@@ -50,6 +50,10 @@ export interface ControllerPorts {
   /** API keys, each kept for the endpoint it was given for. */
   readonly keys: { has(endpoint: string): Promise<boolean>; save(endpoint: string, key: string): Promise<void>; delete(endpoint: string): Promise<void> };
   readonly mail: MailPorts["mail"];
+  /** Where Mayfly runs: on the person's computer, in Podman Desktop, or on a Pond, a box with no screen the owner reaches from their devices. */
+  readonly place: "computer" | "pond";
+  /** Shows a new recovery code to the owner's device that asked, and to no other. Only a Pond has one. */
+  readonly showRecoveryCode?: (code: string) => Promise<unknown>;
 }
 
 // The work under way, one piece at a time, for the page to follow. The engine keeps changes to the state in order.
@@ -139,7 +143,9 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
     case "phone-creation":
       return setPhoneCreation(request.on, session);
     case "pair-phone":
-      return offerPairing(session);
+      return offerPairing(session, request.owner === true);
+    case "recovery-code":
+      return newRecoveryCode(session);
     case "forget-phone": {
       // The engine stops the phone at once, and the state shown now ends its stream, though the save may wait behind other work.
       const forgetting = session.engine.forgetPhone(request.id);
@@ -472,12 +478,22 @@ async function stopPhoneCreation(session: Session): Promise<void> {
   await session.settings.savePhoneCreation(false);
 }
 
-async function offerPairing(session: Session): Promise<void> {
+async function offerPairing(session: Session, owner: boolean): Promise<void> {
   const host = await session.engine.phoneAccess();
   if (host === null || !session.settings.phoneCreation()) return void (await session.post({ type: "error", text: "Turn on Make apps from my phone first" }));
-  const { code, expires } = await session.engine.offerPairing();
+  // On a computer, the owner has Mayfly's tab, and a paired device is a phone.
+  if (owner && session.place !== "pond") return void (await session.post({ type: "error", text: "Pair an owner's device on a Pond" }));
+  const { code, expires } = await session.engine.offerPairing(owner);
   // In the fragment, which browsers never send, so the code reaches only the page.
-  await session.post({ type: "pairing", url: `${phonePageUrl(host)}#pair=${code}`, expires });
+  await session.post({ type: "pairing", url: `${phonePageUrl(host)}${owner ? "owner/" : ""}#pair=${code}`, expires });
+}
+
+// The code goes to the device that asked, never to every page: whoever has it can pair a device of the owner's.
+async function newRecoveryCode(session: Session): Promise<void> {
+  if (session.showRecoveryCode === undefined) return void (await session.post({ type: "error", text: "Only a Pond has a recovery code" }));
+  await session.showRecoveryCode(await session.engine.newRecoveryCode());
+  note(session, "info", "Made a new recovery code");
+  await showState(session);
 }
 
 // Adding, removing and sharing run apps again, so like other work they wait their turn.
@@ -595,6 +611,8 @@ async function showState(session: Session): Promise<void> {
     mail: await mailAccountView(session),
     phoneCreation: session.settings.phoneCreation(),
     phones: await session.engine.phones(),
+    place: session.place,
+    recovery: await session.engine.recoveryCodeSet(),
   });
 }
 
@@ -670,9 +688,11 @@ function readRequest(message: unknown): FromUi | undefined {
     case "phone":
     case "phone-creation":
       return typeof on === "boolean" ? { type, on } : undefined;
+    case "pair-phone":
+      return fields.owner === true ? { type, owner: true } : { type };
     case "start-stopped":
     case "updated":
-    case "pair-phone":
+    case "recovery-code":
     case "stop":
       return { type };
     case "forget-phone":

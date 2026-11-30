@@ -186,6 +186,7 @@ async function controllerPorts(context: api.ExtensionContext, { engine, keys, mo
     phonePage,
     keys,
     mail: mailAccount(context.secrets, logo),
+    place: "computer",
   };
 }
 

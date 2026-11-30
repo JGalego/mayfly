@@ -26,6 +26,8 @@ const state: ToUi = {
   mail: null,
   phoneCreation: true,
   phones: [],
+  place: "computer",
+  recovery: false,
 };
 
 const servers: PhoneServer[] = [];

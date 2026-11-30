@@ -89,8 +89,10 @@ export type FromUi =
   | { readonly type: "phone"; readonly on: boolean }
   /** Serves the phone page for making apps, or no longer, which forgets every paired phone. */
   | { readonly type: "phone-creation"; readonly on: boolean }
-  /** Shows a one-time code for a phone to pair with. */
-  | { readonly type: "pair-phone" }
+  /** Shows a one-time code for a phone to pair with, or on a Pond, an owner's device. */
+  | { readonly type: "pair-phone"; readonly owner?: true }
+  /** Makes a new recovery code, which only the device that asked sees, once. */
+  | { readonly type: "recovery-code" }
   | { readonly type: "forget-phone"; readonly id: string }
   /** Whether the page has the focus, which it loses when Podman Desktop's window goes to the background. */
   | { readonly type: "focus"; readonly on: boolean }
@@ -110,8 +112,14 @@ export type FromUi =
   | { readonly type: "export-data"; readonly app: string }
   | { readonly type: "save"; readonly app: string; readonly from: string; readonly routes: string; readonly message: string };
 
-/** What only the device that asked hears, where the page runs in a browser: an address to open, text for its clipboard, or a file to save. */
-export type ForAsker = { readonly type: "open-url"; readonly url: string } | { readonly type: "copy-text"; readonly text: string } | { readonly type: "download"; readonly name: string; readonly contents: string };
+/** A new recovery code, which the owner's device that asked shows once. */
+export interface RecoveryCode {
+  readonly type: "recovery-code";
+  readonly code: string;
+}
+
+/** What only the device that asked hears, where the page runs in a browser: an address to open, text for its clipboard, a file to save, or a recovery code. */
+export type ForAsker = { readonly type: "open-url"; readonly url: string } | { readonly type: "copy-text"; readonly text: string } | { readonly type: "download"; readonly name: string; readonly contents: string } | RecoveryCode;
 
 /** What the extension tells the page. Never a secret, but for a password the person asks to see. */
 export type ToUi =
@@ -139,6 +147,10 @@ export type ToUi =
       /** Whether the phone page is served, for making apps from a paired phone. */
       readonly phoneCreation: boolean;
       readonly phones: readonly PhoneView[];
+      /** Where Mayfly runs: in Podman Desktop on the person's computer, or on a Pond, which they reach from their devices. */
+      readonly place: "computer" | "pond";
+      /** Whether the owner has a recovery code that works, which only a Pond has. */
+      readonly recovery: boolean;
     }
   | { readonly type: "progress"; readonly working: Progress }
   | { readonly type: "created"; readonly name: string }
@@ -163,5 +175,6 @@ export type ToUi =
   | ({ readonly type: "offer-email" } & MailAbout)
   /** A password the person asked to see: the owner's, or that of the person named. */
   | { readonly type: "password"; readonly password: string; readonly email?: string }
+  | RecoveryCode
   /** Recorded when the app's conversation already says it, so the page need not. */
   | { readonly type: "error"; readonly text: string; readonly recorded?: true };

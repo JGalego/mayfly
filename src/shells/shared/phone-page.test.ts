@@ -35,6 +35,8 @@ const state: ToUi = {
   mail: { host: "smtp.example.com", port: 465, username: "me@example.com", from: "me@example.com" },
   phoneCreation: true,
   phones: [{ id: "a1b2c3d4", name: "Ana's iPhone", pairedAt: 1 }],
+  place: "computer",
+  recovery: false,
 };
 
 describe("what the phone may ask", () => {

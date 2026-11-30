@@ -199,6 +199,8 @@ async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, 
     phonePage: { start: () => page.start(), stop: async () => undefined },
     keys: secrets.keys,
     mail: { ...secrets.mail, verify, send: (account, message) => send(account, { ...message, images: [{ ...LOGO, content: icon }] }) },
+    place: "pond",
+    showRecoveryCode: async (code) => tell()?.tell({ type: "recovery-code", code }),
   };
 }
 
