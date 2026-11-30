@@ -93,6 +93,9 @@ jobs:
           printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' > "$RUNNER_TEMP/containers.conf"
           # Ubuntu blocks user namespaces for binaries without an AppArmor profile, which rootless Podman needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # The SMTP test makes its certificate with openssl, which the image lacks.
+          printf 'FROM %s\nRUN dnf install -y --setopt=install_weak_deps=False openssl && dnf clean all\n' "$PODMAN6" \
+            | docker build --quiet --tag podman6 -
           docker run --rm --privileged --user podman --workdir /mayfly \
             --volume "$PWD:/mayfly:ro" \
             --volume "$(dirname "$(dirname "$(command -v node)")"):/opt/node:ro" \
@@ -100,7 +103,7 @@ jobs:
             --env CONTAINERS_CONF=/etc/mayfly/containers.conf \
             --env PATH=/opt/node/bin:/usr/bin \
             --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/mayfly \
-            "$PODMAN6" bash -c 'unset BUILDAH_ISOLATION && podman --version && runtime/build.sh >/dev/null && npm run test:integration'
+            podman6 bash -c 'unset BUILDAH_ISOLATION && podman --version && runtime/build.sh >/dev/null && npm run test:integration'
 
   publish:
     name: Publish the runtime, extension and pond images to GHCR
