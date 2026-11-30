@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isRole } from "../core/policy.ts";
 import { chosenPassword, newPassword } from "./secrets.ts";
 import { OWNER_ROLE, type App, type Person, type State } from "./state.ts";
 
@@ -43,11 +44,25 @@ export function sharing(state: State, appName: string, email: string, shared: bo
   };
 }
 
-/** The groups an app's auth proxy lets in: the owner's, and the group of each person it's shared with. */
+/** How a provider's sign-in's group starts: Dex adds it, then the email. */
+export const EMAIL_GROUP_PREFIX = "email-";
+
+/**
+ * The groups an app's auth proxy lets in: for the owner and each person it's shared with, their password's group, and the group a
+ * provider's sign-in gives their email.
+ */
 export function allowedGroups(state: State, app: App): string[] {
-  const groups = peopleOf(app).flatMap((email) => findPerson(state, email)?.group ?? []);
-  return [OWNER_ROLE, ...groups];
+  const people = peopleOf(app).flatMap((email) => findPerson(state, email) ?? []);
+  const emails = [state.owner?.email, ...people.map((person) => person.email)].flatMap((email) => (email === undefined ? [] : emailGroup(email)));
+  return [OWNER_ROLE, ...people.map((person) => person.group), ...emails];
 }
+
+/** What a provider's sign-in gives an email: `email-` and the email, in lower case, or none when the proxy couldn't take it. */
+export function emailGroup(email: string): string[] {
+  const group = `${EMAIL_GROUP_PREFIX}${email.toLowerCase()}`;
+  return isRole(group) ? [group] : [];
+}
+
 
 /** The people an app is shared with, by email. */
 export function peopleOf(app: App): readonly string[] {

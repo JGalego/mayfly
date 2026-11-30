@@ -17,8 +17,10 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const { routes, kinds } = await importApp();
 // Mayfly names them; a trial run has none, and no one to sign out.
 const signOutTargets = JSON.parse(process.env.MAYFLY_SIGN_OUT ?? "{}") as SignOutTargets;
+// The owner's email, so they're the owner however they sign in. A trial run has no one.
+const owner = process.env.MAYFLY_OWNER || undefined;
 // Loopback only: the auth proxy in the same pod is the one way in.
-const app = buildApp(routes, signOutTargets, openStore(DATA_FILE, kinds));
+const app = buildApp(routes, signOutTargets, openStore(DATA_FILE, kinds), owner);
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => log("info", "listening", { port }));
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {

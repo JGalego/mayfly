@@ -549,7 +549,8 @@ export function createEngine({ store, deployer, observer, identity, models, buil
    */
   async function runApp(state: State, app: App, image: string, tries = PORT_TRIES): Promise<State> {
     try {
-      await deployer.deploy(appObjects(app, image, identity.settingsFor(app, signInPortOf(state)), state.phoneHost, allowedGroups(state, app)));
+      const access = { phoneHost: state.phoneHost, groups: allowedGroups(state, app), ...(state.owner === null ? {} : { owner: state.owner.email }) };
+      await deployer.deploy(appObjects(app, image, identity.settingsFor(app, signInPortOf(state)), access));
     } catch (error) {
       if (!(error instanceof PortTaken) || ![app.hostPort, phoneDoorPort(app.hostPort)].includes(error.port) || tries === 0) throw error;
       const moved = { ...app, hostPort: nextFreePort(state, app.hostPort) };

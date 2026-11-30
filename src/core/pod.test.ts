@@ -52,6 +52,12 @@ describe("the pod Mayfly runs for an app", () => {
     assert.deepEqual(Object.keys(JSON.parse(valueOf(app, "MAYFLY_SIGN_OUT"))), ["localhost:8137"]);
   });
 
+  it("tells the runtime the owner's email, when it has one, so the owner is the owner however they signed in", () => {
+    const owned = buildPod({ manifest: { name: "expenses", image: "localhost/mayfly-expenses:1" }, hostPort: 8137, endSessionUrl: END_SESSION, owner: "me@example.com" });
+
+    assert.equal(valueOf(containerNamed(owned, "app"), "MAYFLY_OWNER"), "me@example.com");
+  });
+
   it("checks the app's health by running the runtime's own check, which needs no shell or curl", () => {
     assert.deepEqual(app.livenessProbe?.exec.command, ["/usr/bin/node", "/app/runtime/health-check.ts"]);
   });

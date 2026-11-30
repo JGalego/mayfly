@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { allowedGroups, findPerson, sharing, withNewPassword, withoutPerson, withPerson } from "./people.ts";
+import { allowedGroups, emailGroup, findPerson, sharing, withNewPassword, withoutPerson, withPerson } from "./people.ts";
 import { EMPTY_STATE, OWNER_ROLE, type App, type State } from "./state.ts";
 import { NO_USAGE } from "./usage.ts";
 
@@ -37,20 +37,26 @@ describe("adding a person", () => {
 describe("sharing an app", () => {
   const { state: withAna, person: ana } = withPerson(state, "ana@example.com");
 
-  it("lets in the owner alone until it's shared", () => {
-    assert.deepEqual(allowedGroups(withAna, lunch), [OWNER_ROLE]);
+  it("lets in the owner alone until it's shared, with their password or through a provider", () => {
+    assert.deepEqual(allowedGroups(withAna, lunch), [OWNER_ROLE, "email-me@mayfly.local"]);
   });
 
-  it("lets in each person it's shared with, by their group", () => {
+  it("lets in each person it's shared with, by their password's group and their email's", () => {
     const shared = sharing(withAna, "lunch", ana.email, true);
 
-    assert.deepEqual(allowedGroups(shared, findApp(shared)), [OWNER_ROLE, ana.group]);
+    assert.deepEqual(allowedGroups(shared, findApp(shared)), [OWNER_ROLE, ana.group, "email-me@mayfly.local", "email-ana@example.com"]);
   });
 
   it("stops letting them in once it's no longer shared with them", () => {
     const unshared = sharing(sharing(withAna, "lunch", ana.email, true), "lunch", ana.email, false);
 
-    assert.deepEqual(allowedGroups(unshared, findApp(unshared)), [OWNER_ROLE]);
+    assert.deepEqual(allowedGroups(unshared, findApp(unshared)), [OWNER_ROLE, "email-me@mayfly.local"]);
+  });
+
+  it("gives an email the group a provider's sign-in brings, in lower case, unless the proxy couldn't take it", () => {
+    assert.deepEqual(emailGroup("Ana+Lunch@Example.com"), ["email-ana+lunch@example.com"]);
+    assert.deepEqual(emailGroup("a,b@example.com"), []);
+    assert.deepEqual(emailGroup("a#b@example.com"), []);
   });
 
   it("shares only with people Mayfly knows", () => {
@@ -67,7 +73,7 @@ describe("a person's new password", () => {
 
     assert.notEqual(person.password, ana.password);
     assert.notEqual(person.group, ana.group);
-    assert.deepEqual(allowedGroups(next, findApp(next)), [OWNER_ROLE, person.group]);
+    assert.deepEqual(allowedGroups(next, findApp(next)), [OWNER_ROLE, person.group, "email-me@mayfly.local", "email-ana@example.com"]);
   });
 });
 
@@ -75,11 +81,11 @@ describe("removing a person", () => {
   const { state: withAna, person: ana } = withPerson(state, "ana@example.com");
   const shared = sharing(withAna, "lunch", ana.email, true);
 
-  it("takes them off every app, so their group gets in nowhere", () => {
+  it("takes them off every app, so neither their password's group nor their email's gets in anywhere", () => {
     const next = withoutPerson(shared, ana.email);
 
     assert.equal(findPerson(next, ana.email), undefined);
-    assert.deepEqual(allowedGroups(next, findApp(next)), [OWNER_ROLE]);
+    assert.deepEqual(allowedGroups(next, findApp(next)), [OWNER_ROLE, "email-me@mayfly.local"]);
     assert.deepEqual(findApp(next).people, []);
   });
 });

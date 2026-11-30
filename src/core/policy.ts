@@ -8,10 +8,16 @@ export interface Policy {
 
 const ROLE: Rule = {
   subject: "role",
-  // The proxy splits roles on commas, and its settings list them in YAML, so each must be a plain token.
-  pattern: /^[\w.:-]+$/,
-  description: "letters, digits, '_', '.', ':' or '-'",
+  // The proxy splits roles on commas, and its settings list them in YAML, so each must be a plain token: one that starts with a
+  // letter, digit or '_' may hold '@' and '+' too, as an email does.
+  pattern: /^\w[\w.:@+-]*$/,
+  description: "letters, digits, '_', '.', ':', '@', '+' or '-', starting with a letter, digit or '_'",
 };
+
+/** Whether a role is one the proxy takes as it is. */
+export function isRole(role: string): boolean {
+  return ROLE.pattern.test(role);
+}
 
 /** The roles the proxy lets in, as it takes them. Never none, which the proxy would read as everyone. */
 export function allowedRoles({ roles }: Policy): string {

@@ -74,6 +74,16 @@ describe("the runtime around a generated app", () => {
     });
   });
 
+  it("puts the owner in the owner's group however they signed in, named by their email in any case, and no one else", async () => {
+    const owned = buildApp(routes, signOut, openStore(":memory:", kindsFrom({})), "Ana@Example.com");
+    const through = (email: string, groups: string) => owned.request("/", { headers: { ...signedIn, "X-Forwarded-Email": email, "X-Forwarded-Groups": groups } });
+
+    assert.deepEqual((await (await through("ana@example.com", "email-ana@example.com")).json()).groups, ["owner", "email-ana@example.com"]);
+    assert.deepEqual((await (await through("ana@example.com", "owner")).json()).groups, ["owner"]);
+    assert.deepEqual((await (await through("ben@example.com", "email-ben@example.com")).json()).groups, ["email-ben@example.com"]);
+    assert.deepEqual((await (await app.request("/", { headers: { ...signedIn, "X-Forwarded-Groups": "" } })).json()).groups, []);
+  });
+
   it("hands the routes the app's store", async () => {
     const response = await app.request("/notes", { method: "POST", headers: signedIn });
 

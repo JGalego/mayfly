@@ -16,6 +16,8 @@ export const SIGN_OUT_PATH = "/oauth2/sign_out";
 export const PROXY_PREFIX = "/.mayfly";
 /** Tells the runtime where the sign-out link goes, as JSON, by the address the app was opened at. */
 export const SIGN_OUT_ENV = "MAYFLY_SIGN_OUT";
+/** Tells the runtime the owner's email, so the owner is in the owner's group however they signed in. */
+export const OWNER_ENV = "MAYFLY_OWNER";
 /** Where an app keeps its records: the one folder it can write to, on a volume of its own. */
 export const DATA_DIR = "/data";
 /** The runtime's check that an app's stored records fit the kinds its code declares. It prints a report. */

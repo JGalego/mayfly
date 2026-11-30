@@ -13,7 +13,7 @@ describe("the roles an app lets in", () => {
   });
 
   it("are each a plain token, which the proxy can't split or misread", () => {
-    for (const role of ["a,b", "has space", "", "a]b"]) {
+    for (const role of ["a,b", "has space", "", "a]b", "@ana", "-ana", "a#b"]) {
       assert.throws(() => allowedRoles({ roles: [role] }), ContractViolation, role);
     }
   });

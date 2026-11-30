@@ -111,13 +111,15 @@ describe("the engine", () => {
     assert.deepEqual(names(deployed[0]), ["ConfigMap/mayfly-lunch-auth", "ConfigMap/mayfly-lunch-proxy", "Secret/mayfly-lunch-auth", "Pod/mayfly-lunch"]);
   });
 
-  it("lets only the owner into a new app", async () => {
+  it("lets only the owner into a new app, with their password or through a provider, and tells it who they are", async () => {
     const { engine, deployed } = setUp([reply("lunch")]);
 
     await engine.create("split lunch bills");
 
     const configMap = deployed[0]?.find((o): o is ConfigMap => o.kind === "ConfigMap");
-    assert.equal(configMap?.data.OAUTH2_PROXY_ALLOWED_GROUPS, "owner");
+    assert.equal(configMap?.data.OAUTH2_PROXY_ALLOWED_GROUPS, "owner,email-owner@mayfly.local");
+    const pod = deployed[0]?.find((o): o is Pod => o.kind === "Pod");
+    assert.deepEqual(pod?.spec.containers.find((container) => container.name === "app")?.env?.at(-1), { name: "MAYFLY_OWNER", value: "owner@mayfly.local" });
   });
 
   it("registers the app with the identity provider before starting it", async () => {
@@ -1113,7 +1115,7 @@ describe("sharing apps with people", () => {
     const view = await engine.share("lunch", ana.email, true);
 
     assert.deepEqual(view.people, [ana.email]);
-    assert.equal(allowedGroupsIn(deployed.at(-1)), `owner,${ana.group}`);
+    assert.equal(allowedGroupsIn(deployed.at(-1)), `owner,${ana.group},email-owner@mayfly.local,email-ana@example.com`);
     assert.equal(synced.length, syncs);
   });
 
@@ -1125,7 +1127,7 @@ describe("sharing apps with people", () => {
 
     await engine.removePerson(ana.email);
 
-    assert.equal(allowedGroupsIn(deployed.at(-1)), "owner");
+    assert.equal(allowedGroupsIn(deployed.at(-1)), "owner,email-owner@mayfly.local");
     assert.deepEqual(synced.at(-1)?.people, []);
     assert.deepEqual(await engine.people(), []);
   });
@@ -1138,7 +1140,7 @@ describe("sharing apps with people", () => {
 
     const renewed = await engine.newPersonPassword(ana.email);
 
-    assert.equal(allowedGroupsIn(deployed.at(-1)), `owner,${renewed.group}`);
+    assert.equal(allowedGroupsIn(deployed.at(-1)), `owner,${renewed.group},email-owner@mayfly.local,email-ana@example.com`);
   });
 
   it("sets a password the owner chose for someone, in a new group, and refuses one too short", async () => {

@@ -23,8 +23,9 @@ flowchart LR
 
 Mayfly's list of people stays the only list, by email, and the owner still shares each app with people on it. A provider proves an email, nothing more:
 
-- Dex gives each sign-in through a provider one group, `email:` and the email, with `newGroupFromClaims`. It ignores the provider's own groups, as it does unless `insecureEnableGroups` is on, so no provider can claim the owner's group or anyone else's.
-- Each app's proxy lets in the email groups of the owner and of each person the app is shared with, beside the password groups it lets in today.
+- Dex gives each sign-in through a provider one group, `email-` and the email, with `newGroupFromClaims`. It ignores the provider's own groups, as it does unless `insecureEnableGroups` is on, so no provider can claim the owner's group or anyone else's.
+- Each app's proxy lets in the email groups of the owner and of each person the app is shared with, beside the password groups it lets in today. Its settings list groups in YAML, so a group may now hold `@` and `+` too. An email with other characters, which Mayfly's list allows, signs in with its password alone.
+- Groups match exactly, so a provider must give the email as Mayfly has it, in lower case. Google and Microsoft do for most accounts.
 - oauth2-proxy refuses an email the provider says it hasn't verified. Dex passes that on in `email_verified`.
 
 So a person signs in either way, with the same email, and sees the same records: apps keep records by email.
@@ -33,7 +34,7 @@ Removing a person, or no longer sharing an app with them, deploys the app again 
 
 ### Who is who
 
-Apps see `user.email` as today, and `user.groups` holds `owner` for the owner, whichever way they signed in. The runtime adds it when the email is the owner's, which Mayfly passes to each app, and leaves out the groups that only say how someone got in: a password's random group, and the `email:` ones. An app built on an older runtime sees the groups as before until it's next built, so the owner signed in through a provider isn't `owner` there yet.
+Apps see `user.email` as today, and `user.groups` holds `owner` for the owner, whichever way they signed in. The runtime adds it when the email is the owner's, which Mayfly passes to each app as `MAYFLY_OWNER`, beside `MAYFLY_SIGN_OUT`. Mayfly runs every app again after it updates, built on its new runtime, so this reaches apps made before.
 
 ### Where people come back
 
@@ -44,7 +45,11 @@ A provider sends people back to Dex at the redirect address the owner registers 
 | A Pond, or a computer with phone access on | Dex on the tailnet name, as phones reach it: `https://<host>.<tailnet>.ts.net:25556/dex/callback` |
 | A computer with phone access off | `http://localhost:5556/dex/callback` |
 
-Dex keeps a sign-in under way by its own ID, not a cookie, so a laptop that started at `localhost` finishes on the tailnet name and lands back on the app's localhost door. Turning phone access on or off changes the address, and Settings says to update it with each provider.
+Dex keeps a sign-in under way by its own ID, which it passes to the provider as the state, not in a cookie, so a laptop that started at `localhost` finishes on the tailnet name and lands back on the app's localhost door. Turning phone access on or off changes the address, and Settings says to update it with each provider.
+
+### When a provider is down
+
+Dex looks each provider up as it starts. One that doesn't answer is left out until Dex next starts, and the rest work, passwords included: Dex 2.46 starts on the connectors it could open. Dex also fills in `$VARIABLES` in its settings unless told not to, which would change a client secret holding a `$`, so Mayfly turns that off.
 
 ## What the owner does
 
