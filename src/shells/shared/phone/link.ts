@@ -21,9 +21,9 @@ export interface Link {
   wake(): void;
 }
 
-/** Trades the code from the computer's QR code for this phone's token, and keeps the token. */
-export async function pair(code: string, { fetch, storage }: LinkPorts): Promise<void> {
-  const response = await fetch("/pair", { method: "POST", body: JSON.stringify({ code }) });
+/** Trades the code from the computer's QR code for this phone's token, and keeps the token. The owner's recovery code goes to /recover. */
+export async function pair(code: string, { fetch, storage }: LinkPorts, at: "/pair" | "/recover" = "/pair"): Promise<void> {
+  const response = await fetch(at, { method: "POST", body: JSON.stringify({ code }) });
   const { token } = (await response.json().catch(() => ({}))) as { token?: string };
   if (!response.ok || token === undefined) throw new Error("Show a new code on the computer and scan it again");
   storage.setItem(TOKEN, token);

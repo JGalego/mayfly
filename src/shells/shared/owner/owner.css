@@ -1,0 +1,36 @@
+/* What the owner's page adds to the tab's: a page to pair the device from, which fills the window until it's paired. */
+
+body.unpaired > :not(#unpaired, dialog) {
+  display: none !important;
+}
+
+#unpaired {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 28rem;
+  margin: 12vh auto 0;
+  padding: 0 1rem;
+  text-align: center;
+}
+
+body.unpaired #unpaired {
+  grid-column: 1 / -1;
+}
+
+#recover-form {
+  width: 100%;
+}
+
+#recovery-code {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, monospace;
+  text-transform: uppercase;
+}
+
+.unpaired-error {
+  color: var(--error);
+}

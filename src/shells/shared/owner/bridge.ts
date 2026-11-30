@@ -1,0 +1,136 @@
+// Stands in for Podman Desktop, so Mayfly's tab runs as the owner's page in a browser: what the page asks goes to Mayfly over the
+// private network, and what Mayfly says comes back as the messages Podman Desktop would deliver.
+import type { ForAsker, FromUi, ToUi } from "../messages.ts";
+import { isPaired, openLink, pair, type Link, type LinkPorts, type LinkStatus } from "../phone/link.ts";
+import { fillsClipboard, mayOpen, opening } from "./asks.ts";
+
+const PAIRING = /^#pair=([\w-]+)$/;
+// Long enough for Mayfly to answer, short enough that a copy that never comes doesn't linger.
+const COPY_WAIT_MS = 10_000;
+
+declare global {
+  // Where the tab's page finds Podman Desktop.
+  var acquirePodmanDesktopApi: () => { postMessage(message: FromUi): void };
+}
+
+const ports: LinkPorts = { fetch: (input, init) => fetch(input, init), storage: localStorage };
+let link: Link | undefined;
+let apps: readonly { readonly name: string; readonly url: string }[] = [];
+/** The text for a copy the owner asked for, which the clipboard waits on. */
+let copying: ((text: string) => void) | undefined;
+/** Whether the owner was told Mayfly isn't answering, which they hear once until it answers again. */
+let toldOffline = false;
+
+globalThis.acquirePodmanDesktopApi = () => ({ postMessage: ask });
+
+/** Pairs the device if it came with a code, then hears Mayfly, or shows how to pair it. */
+export async function startBridge(): Promise<void> {
+  document.getElementById("recover-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void recover();
+  });
+  const code = PAIRING.exec(location.hash)?.[1];
+  if (code !== undefined) {
+    // Off the address at once: the code works once, and should stay in no history or bookmark.
+    history.replaceState(null, "", location.pathname);
+    try {
+      await pair(code, ports);
+    } catch {
+      return unpaired("Show a new code in Settings and scan it again");
+    }
+  }
+  if (!isPaired(ports)) return unpaired();
+  listen();
+}
+
+function listen(): void {
+  document.body.classList.remove("unpaired");
+  link = openLink(ports, (message) => hear(message as unknown as ToUi | ForAsker), status);
+  // A phone puts a page to sleep without closing its stream, so it connects again on waking.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") link?.wake();
+  });
+}
+
+function ask(message: FromUi): void {
+  const open = opening(message);
+  if (open !== undefined) return openNow(open.kind === "app" ? apps.find((app) => app.name === open.name)?.url : open.url);
+  if (fillsClipboard(message)) armClipboard();
+  link?.send(message).catch((error: unknown) => tell({ type: "error", text: error instanceof Error ? error.message : String(error) }));
+}
+
+function hear(message: ToUi | ForAsker): void {
+  if (message.type === "open-url") return openNow(message.url);
+  if (message.type === "copy-text") return copied(message.text);
+  if (message.type === "download") return download(message.name, message.contents);
+  if (message.type === "state") apps = message.apps;
+  tell(message);
+}
+
+/** Hands the tab's page a message, as Podman Desktop does. */
+function tell(message: ToUi): void {
+  window.dispatchEvent(new MessageEvent("message", { data: message }));
+}
+
+function status(now: LinkStatus): void {
+  if (now === "unpaired") unpaired("Pair this device again");
+  if (now === "online") toldOffline = false;
+  if (now !== "offline" || toldOffline) return;
+  toldOffline = true;
+  tell({ type: "error", text: "Mayfly isn't answering so it tries again" });
+}
+
+function unpaired(why?: string): void {
+  document.body.classList.add("unpaired");
+  const section = document.getElementById("unpaired");
+  if (section !== null) section.hidden = false;
+  const error = document.getElementById("unpaired-error");
+  if (error !== null) {
+    error.hidden = why === undefined;
+    error.textContent = why ?? "";
+  }
+}
+
+async function recover(): Promise<void> {
+  const field = document.getElementById("recovery-code") as HTMLInputElement | null;
+  try {
+    await pair(field?.value ?? "", ports, "/recover");
+  } catch {
+    return unpaired("That recovery code doesn't work");
+  }
+  document.getElementById("unpaired")?.toggleAttribute("hidden", true);
+  listen();
+}
+
+function openNow(url: string | undefined): void {
+  const kind = url === undefined ? false : mayOpen(url);
+  if (url === undefined || kind === false) return tell({ type: "error", text: "Mayfly opens only links to web pages" });
+  if (kind === "mail") return void (location.href = url);
+  window.open(url, "_blank", "noopener");
+}
+
+// The browser writes to the clipboard only while the tap lasts, so the write starts now and its text follows from Mayfly.
+function armClipboard(): void {
+  const text = new Promise<string>((resolve, reject) => {
+    copying = resolve;
+    setTimeout(() => reject(new Error("no copy came")), COPY_WAIT_MS);
+  });
+  const written =
+    typeof ClipboardItem === "function" && navigator.clipboard?.write !== undefined
+      ? navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((words) => new Blob([words], { type: "text/plain" })) })])
+      : text.then((words) => navigator.clipboard.writeText(words));
+  written.catch(() => tell({ type: "error", text: "This browser didn't let Mayfly copy so show it instead" }));
+}
+
+function copied(text: string): void {
+  if (copying === undefined) return void navigator.clipboard?.writeText(text).catch(() => undefined);
+  copying(text);
+  copying = undefined;
+}
+
+function download(name: string, contents: string): void {
+  const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
+  const anchor = Object.assign(document.createElement("a"), { href: url, download: name });
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
