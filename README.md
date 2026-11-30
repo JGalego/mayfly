@@ -4,7 +4,7 @@
 
 <h1>Mayfly</h1>
 
-<p><em>Here for a day, built to stay.</em></p>
+<p><em>Make the little app you wish you had.</em></p>
 
 <p>
 <img alt="Status: early" src="https://img.shields.io/badge/status-early-FF9A52?style=flat-square">
@@ -24,7 +24,7 @@
 
 </div>
 
-Describe a small web app. Mayfly builds it and runs it locally in Podman behind sign-in. The model writes the app's routes; Mayfly supplies authentication, health checks, logs and container settings.
+Describe what you need. Mayfly builds a small web app and runs it in Podman on your computer. The model writes the app's routes; Mayfly handles sign-in, health checks, logs and container settings.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/demo-dark.gif">
@@ -81,9 +81,17 @@ Each person has a sign-in group of their own. Each app lets in only yours and th
 
 To remove Mayfly, turn off phone access, so Tailscale stops serving this computer's apps and the phone page, then `/remove` each app, which takes its pod, images and data with it, and uninstall the extension. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
 
-## Why not Dyad?
+## Why Mayfly?
 
-Applications like [Dyad](https://www.dyad.sh/) and [Lovable](https://lovable.dev/) generate the whole app, login and logging included, so those parts are only as good as the model was that day. In Mayfly the model writes the business logic and nothing else. Sign-in, health checks, logging and the container setup come from a fixed contract the model can't change, so every app runs the same way and you can hand it to someone else to run.
+| | Code | Where the app runs | Sign-in | What you pay for |
+|---|---|---|---|---|
+| [Lovable](https://docs.lovable.dev/tips-tricks/deployment-hosting-ownership) | Exportable | Lovable's hosting or your own | In the app and its backend | Credits and hosting |
+| [Dyad](https://www.dyad.sh/) | Local files | A local preview or a host you choose | In the app and its backend | Your model and hosting |
+| Mayfly | One local `routes.ts` per app | Your computer | A fixed proxy outside the app | Your model |
+
+In Mayfly the model writes the app's routes and nothing else. Sign-in, health checks, logging and the container setup come from [the contract](#the-contract), which the model can't change, so every app runs the same way and you can hand it to someone else to run.
+
+The trade-off: your apps answer only while your computer is awake.
 
 ## The contract
 

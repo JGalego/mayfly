@@ -1,5 +1,6 @@
 node_modules/
 .env
 .pixi/
+docs/review/
 extension/dist/
 extension/media/
