@@ -26,6 +26,7 @@ jobs:
       - run: npm ci && npm ci --prefix runtime
       - run: pipx run pre-commit==4.7.0 run --all-files --show-diff-on-failure
       - run: npm run build:extension
+      - run: npm run build:pond
 
   commits:
     name: Commit messages
@@ -73,7 +74,7 @@ jobs:
       - run: npm run test:integration
 
   publish:
-    name: Publish the runtime and extension images to GHCR
+    name: Publish the runtime, extension and pond images to GHCR
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [checks, commits, image]
     runs-on: ubuntu-24.04
@@ -119,4 +120,15 @@ jobs:
         with:
           local: localhost/mayfly-extension:dev
           remote: ghcr.io/jgalego/mayfly-extension
+          token: ${{ github.token }}
+      # Files alone, the same on every platform, listed for both a Pond can be, so its arm64 build copies them as its amd64 one does.
+      - name: Build Mayfly for a Pond
+        run: |
+          npm run build:pond
+          podman build --quiet --source-date-epoch 0 --rewrite-timestamp --platform linux/amd64,linux/arm64 --build-arg REVISION="$GITHUB_SHA" \
+            --manifest localhost/mayfly-pond:dev pond
+      - uses: ./.github/actions/publish-image
+        with:
+          local: localhost/mayfly-pond:dev
+          remote: ghcr.io/jgalego/mayfly-pond
           token: ${{ github.token }}
