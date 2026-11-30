@@ -6,27 +6,24 @@ import { dexIdentity } from "../../adapters/dex/dex-identity.ts";
 import { readJson, writeJson } from "../../adapters/json-file/json-file.ts";
 import { jsonFileStore } from "../../adapters/json-file/json-file-store.ts";
 import { fileStore } from "../../adapters/files/file-store.ts";
-import { KeyNeeded, listModels, openAiCompatibleModel } from "../../adapters/openai-compatible/openai-compatible-model.ts";
 import { podmanBuilder } from "../../adapters/podman/podman-builder.ts";
 import { send, verify } from "../../adapters/smtp/smtp.ts";
 import { imageExists, podmanDeployer, podmanObserver, versions } from "../../adapters/podman/podman.ts";
 import { podmanData } from "../../adapters/podman/podman-data.ts";
 import { tailscaleNetwork } from "../../adapters/tailscale/tailscale.ts";
 import { createEngine, type Engine } from "../../engine/engine.ts";
-import type { ModelProvider, PhoneNetwork } from "../../engine/ports.ts";
+import type { PhoneNetwork } from "../../engine/ports.ts";
 import { createController, type ControllerPorts } from "../shared/controller.ts";
-import { examine, type ModelProbe } from "../shared/doctor.ts";
+import { examine } from "../shared/doctor.ts";
 import type { MailAccount } from "../shared/mail-account.ts";
 import { LOGO } from "../shared/mail-html.ts";
+import { configuredModel, probe, type KeyStore } from "../shared/model-provider.ts";
 import type { ModelPorts } from "../shared/model-settings.ts";
 import { openPages } from "../shared/pages.ts";
 import { phoneCreation, type PhoneCreation } from "../shared/phone-creation.ts";
 import { pageFiles, startPhoneServer } from "../shared/phone-server.ts";
-import { endpointOf, FIRST_MODELS, isProvider, labelOf, modelFor, nameOf, providerOf, type Models, type ModelSetting } from "../shared/settings.ts";
-
-// The published, signed runtime this version builds apps on: a list of its amd64 and arm64 images, from which Podman
-// pulls the machine's own. The README shows how to verify it.
-const RUNTIME_IMAGE = "ghcr.io/jgalego/mayfly-runtime@sha256:3f96c6bb5757195c0b9454535c591084d5f4b944f0813bf9f480cb69b75d48e7";
+import { RUNTIME_IMAGE } from "../shared/runtime-image.ts";
+import { FIRST_MODELS, isProvider, modelFor, type Models } from "../shared/settings.ts";
 
 type Panel = ReturnType<typeof api.window.createWebviewPanel>;
 
@@ -202,9 +199,7 @@ async function pageFor(webview: api.Webview, media: api.Uri): Promise<string> {
     });
 }
 
-type KeyStore = ControllerPorts["keys"] & { get(endpoint: string): Promise<string | undefined> };
-
-// Each key is stored under its endpoint, so changing the endpoint never sends a key somewhere it was not given for.
+// Each key is stored under its endpoint.
 function keyStore(secrets: api.SecretStorage): KeyStore {
   const secretFor = (endpoint: string): string => `mayfly.apiKey ${endpoint}`;
   return {
@@ -212,26 +207,6 @@ function keyStore(secrets: api.SecretStorage): KeyStore {
     has: async (endpoint) => Boolean(await secrets.get(secretFor(endpoint))),
     save: (endpoint, key) => secrets.store(secretFor(endpoint), key),
     delete: (endpoint) => secrets.delete(secretFor(endpoint)),
-  };
-}
-
-// The key is read on each call, so a newly saved one works without restarting anything.
-function configuredModel(setting: ModelSetting, keys: KeyStore): ModelProvider {
-  return {
-    name: labelOf(setting),
-    called: nameOf(setting),
-    provider: providerOf(setting),
-    // Without a key when none is saved, as local providers often need none. One that does says so, and the person hears where to add it.
-    async complete(system, messages, listener, signal) {
-      const baseUrl = endpointOf(setting);
-      const apiKey = await keys.get(baseUrl);
-      try {
-        return await openAiCompatibleModel({ baseUrl, ...(apiKey ? { apiKey } : {}), model: setting.model }).complete(system, messages, listener, signal);
-      } catch (error) {
-        if (error instanceof KeyNeeded) throw new Error(`\`${nameOf(setting)}\` needs an API key in Settings → Models`);
-        throw error;
-      }
-    },
   };
 }
 
@@ -255,13 +230,6 @@ type ModelStore = ModelPorts["settings"];
 
 function settings(): api.Configuration {
   return api.configuration.getConfiguration("mayfly");
-}
-
-/** A model the doctor can try: its key is checked by listing the provider's models, which costs nothing. */
-async function probe(setting: ModelSetting, keys: KeyStore): Promise<ModelProbe> {
-  const baseUrl = endpointOf(setting);
-  const apiKey = await keys.get(baseUrl);
-  return { id: setting.id, model: setting.model, list: () => listModels({ baseUrl, ...(apiKey ? { apiKey } : {}) }) };
 }
 
 /** The models, kept in a file beside the state, and in memory so the page always has them at hand. */

@@ -1,8 +1,9 @@
 // Builds the Podman Desktop extension into extension/ the way Podman Desktop loads it: one CommonJS
 // file with every dependency inside, and the page's files in media/. Run with `npm run build:extension`.
-import { build, type Metafile } from "esbuild";
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { build } from "esbuild";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { notices } from "../shared/notices.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 // The pages both shells serve.
@@ -54,23 +55,4 @@ await copyFile(`${shared}ui/ui.css`, `${out}media/phone/ui.css`);
 await copyFile(`${root}assets/logo.svg`, `${out}media/phone/logo.svg`);
 await copyFile(`${out}icon.png`, `${out}media/phone/icon.png`);
 await copyFile(`${root}LICENSE`, `${out}dist/LICENSE`);
-await writeFile(`${out}dist/THIRD-PARTY-NOTICES.txt`, await notices([extension.metafile, page.metafile, phone.metafile]));
-
-/** The licence of every package bundled in, since their licences ask for it to ship with their code. */
-async function notices(metafiles: readonly Metafile[]): Promise<string> {
-  const packages = new Set<string>();
-  for (const { inputs } of metafiles) {
-    for (const input of Object.keys(inputs)) {
-      const name = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1];
-      if (name !== undefined) packages.add(name);
-    }
-  }
-  const texts = [];
-  for (const name of [...packages].sort()) {
-    const folder = `${root}node_modules/${name}`;
-    const file = (await readdir(folder)).find((entry) => /^licen[cs]e/i.test(entry));
-    if (file === undefined) throw new Error(`${name} is bundled in but has no licence file to ship with it`);
-    texts.push(`${name}\n\n${(await readFile(`${folder}/${file}`, "utf8")).trim()}`);
-  }
-  return `${texts.join("\n\n---\n\n")}\n`;
-}
+await writeFile(`${out}dist/THIRD-PARTY-NOTICES.txt`, await notices(root, [extension.metafile, page.metafile, phone.metafile]));
