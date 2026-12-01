@@ -24,6 +24,13 @@ export class Browser {
     for (const name of [...this.#cookies.keys()]) if (name.startsWith(prefix)) this.#cookies.delete(name);
   }
 
+  /** Follows the first link on a page whose address matches. */
+  follow(page: Page, address: RegExp): Promise<Page> {
+    const href = [...page.body.matchAll(/<a[^>]*href="([^"]*)"/g)].map(([, found = ""]) => unescapeHtml(found)).find((found) => address.test(found));
+    if (href === undefined) throw new Error(`no link to ${address} on ${page.url}`);
+    return this.get(new URL(href, page.url).href);
+  }
+
   /** Submits the first form on a page. */
   submit(page: Page, fields: Record<string, string>): Promise<Page> {
     return this.#follow(formAction(page), { method: "POST", body: new URLSearchParams(fields) });
@@ -58,5 +65,15 @@ export class Browser {
 function formAction(page: Page): string {
   const action = /<form[^>]*action="([^"]*)"/.exec(page.body)?.[1];
   if (action === undefined) throw new Error(`no form on ${page.url}`);
-  return new URL(action.replaceAll("&amp;", "&"), page.url).href;
+  return new URL(unescapeHtml(action), page.url).href;
+}
+
+/** An attribute's value as a browser reads it. Go's templates write '+' as &#43; and '&' as &amp;, among others. */
+function unescapeHtml(text: string): string {
+  const named: Readonly<Record<string, string>> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
+  return text.replaceAll(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
+    if (name.startsWith("#x") || name.startsWith("#X")) return String.fromCodePoint(Number.parseInt(name.slice(2), 16));
+    if (name.startsWith("#")) return String.fromCodePoint(Number(name.slice(1)));
+    return named[name.toLowerCase()] ?? entity;
+  });
 }

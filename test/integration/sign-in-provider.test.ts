@@ -98,10 +98,7 @@ describe("signing in to an app through a provider, on Podman", () => {
 /** Opens the app, picks the provider on Dex's page, and signs in there. */
 async function throughProvider(user: { email: string; password: string }) {
   const browser = new Browser(HOSTS);
-  const choice = await browser.get(APP);
-  const link = /href="([^"]*\/auth\/stand-in\?[^"]*)"/.exec(choice.body)?.[1];
-  assert.ok(link, `no way to the provider on ${choice.url}`);
-  const atProvider = await browser.get(new URL(link.replaceAll("&amp;", "&"), choice.url).href);
+  const atProvider = await browser.follow(await browser.get(APP), /\/auth\/stand-in\?/);
   return browser.submit(atProvider, { login: user.email, password: user.password });
 }
 
