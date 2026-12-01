@@ -35,6 +35,12 @@ describe("the owner's page", () => {
     assert.match(page, /id="recovery-code"/);
   });
 
+  it("has a word for while it can't reach Mayfly, hidden until then, that a screen reader hears", () => {
+    const page = ownerIndex(tab, unpaired);
+
+    assert.match(page, /<p id="connecting" role="status" hidden>Connecting to Mayfly…<\/p>/);
+  });
+
   it("gives every element an id of its own, the tab's and the owner page's alike", () => {
     const ids = [...ownerIndex(tab, unpaired).matchAll(/\sid="([^"]+)"/g)].map(([, id]) => id);
 

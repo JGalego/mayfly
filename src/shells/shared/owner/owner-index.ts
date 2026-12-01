@@ -1,3 +1,6 @@
+// What the page says while it can't reach Mayfly, as when it has just opened, or the phone's way to the Pond dropped.
+const CONNECTING = '<p id="connecting" role="status" hidden>Connecting to Mayfly…</p>';
+
 /**
  * The owner's page from the tab's: the same page, loading the scripts that let it run in a browser, with only its own files allowed,
  * a way to pair the device, and what a phone needs to keep it on its Home Screen. Podman Desktop's theme isn't there, so the page's
@@ -18,7 +21,7 @@ export function ownerIndex(tab: string, unpaired: string): string {
       '<meta name="apple-mobile-web-app-title" content="Mayfly">',
       '<meta name="theme-color" content="#8e51ff">',
     ].join("\n    ")],
-    ['    <div id="loading"', `${unpaired.trimEnd()}\n\n    <div id="loading"`],
+    ['    <div id="loading"', `${unpaired.trimEnd()}\n\n    ${CONNECTING}\n\n    <div id="loading"`],
   ].reduce((page, [from, to]) => replaceOnce(page, from ?? "", to ?? ""), tab);
 }
 

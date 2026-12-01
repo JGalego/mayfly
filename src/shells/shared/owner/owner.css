@@ -34,3 +34,23 @@ body.unpaired #unpaired {
 .unpaired-error {
   color: var(--error);
 }
+
+/* Over the page, at the top, clear of a phone's notch, until Mayfly answers. */
+#connecting {
+  position: fixed;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  white-space: nowrap;
+}
+
+#connecting[hidden] {
+  display: none;
+}

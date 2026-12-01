@@ -5,6 +5,10 @@ import type { ToPhone } from "../phone-page.ts";
 const TOKEN = "mayfly.phone";
 const FIRST_WAIT_MS = 1000;
 const MOST_WAIT_MS = 15_000;
+// Tries at sending a message that finds no way to the computer: half a minute of waiting, as a phone's VPN comes up.
+const SEND_TRIES = 6;
+// What the computer answers while it's on its way back: Tailscale Serve with Mayfly not yet behind it.
+const ON_ITS_WAY = new Set([502, 503, 504]);
 
 /** Whether the phone hears the computer: trying to, yes, not for now, or never again until it pairs. */
 export type LinkStatus = "connecting" | "online" | "offline" | "unpaired";
@@ -15,7 +19,10 @@ export interface LinkPorts {
 }
 
 export interface Link {
-  /** Sends a message to the computer. Throws, saying why, when the computer doesn't take it. */
+  /**
+   * Sends a message to the computer, after the ones before it, trying again for a while when it finds no way there. Throws, saying
+   * why in Mayfly's words, never the browser's, when the computer doesn't take it.
+   */
   send(message: FromUi): Promise<void>;
   /** Connects again now, as when the phone wakes: a stream that slept may be dead without saying so. */
   wake(): void;
@@ -71,14 +78,39 @@ export function openLink(ports: LinkPorts, hear: (message: ToPhone) => void, sta
     }
   };
 
+  // The same key each time a message is sent again, so the computer acts on it once though an answer went missing.
+  const deliver = async (message: FromUi): Promise<void> => {
+    const key = messageKey();
+    for (let attempt = 0; ; attempt++) {
+      const headers = { authorization: authorization(), "content-type": "application/json", [MESSAGE_KEY]: key };
+      const response = await ports.fetch("/messages", { method: "POST", headers, body: JSON.stringify(message) }).catch(() => undefined);
+      if (response !== undefined && !ON_ITS_WAY.has(response.status)) {
+        if (!response.ok) throw new Error(REFUSALS[response.status] ?? "Mayfly didn't get that so send it again");
+        return;
+      }
+      if (attempt + 1 >= SEND_TRIES) throw new Error("Mayfly isn't answering so do that again once it's back");
+      await pause(waitBefore(attempt), () => {});
+    }
+  };
+  let sending: Promise<unknown> = Promise.resolve();
+
   void listen();
   return {
-    async send(message) {
-      const response = await ports.fetch("/messages", { method: "POST", headers: { authorization: authorization(), "content-type": "application/json" }, body: JSON.stringify(message) });
-      if (!response.ok) throw new Error(REFUSALS[response.status] ?? "Mayfly didn't get that so send it again");
+    send(message) {
+      const sent = sending.then(() => deliver(message));
+      sending = sent.catch(() => undefined);
+      return sent;
     },
     wake: () => wakeUp(),
   };
+}
+
+/** The header a message's key travels in. */
+export const MESSAGE_KEY = "idempotency-key";
+
+// From getRandomValues, which a page has on any address, where randomUUID needs HTTPS.
+function messageKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 const REFUSALS: Readonly<Record<number, string>> = {

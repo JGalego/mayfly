@@ -6,6 +6,7 @@ import type { ForAsker, FromUi, ToUi } from "./messages.ts";
 import { forOwner } from "./owner-page.ts";
 import type { Pages } from "./pages.ts";
 import { forPhone, phoneMayAsk } from "./phone-page.ts";
+import { MESSAGE_KEY } from "./phone/link.ts";
 
 // Four 5 MB photos, the most a request takes, in base64, with room for the words.
 const MAX_MESSAGE = 28 * 1024 * 1024;
@@ -14,6 +15,9 @@ const MAX_PAIRING = 1024;
 const MAX_STREAMS = 3;
 // Plenty for the owner's phones, and a bound on what anyone on the tailnet can hold open.
 const MAX_CONNECTIONS = 64;
+// The keys of a device's last messages, for one sent again when its answer went missing: far more than it has on the way at once.
+const KEPT_KEYS = 32;
+const KEY = /^[0-9a-f]{32}$/;
 const SECURITY_HEADERS = {
   "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
@@ -91,8 +95,9 @@ export interface PhoneServer {
 export async function startPhoneServer(ports: PhoneServerPorts, candidates: readonly number[]): Promise<PhoneServer> {
   const streams = new Map<string, ServerResponse[]>();
   const asking = new AsyncLocalStorage<Asker>();
+  const taken = new Map<string, string[]>();
   const server = createServer((request, response) => {
-    answer(request, response, ports, { streams, asking }).catch(() => end(response, 500));
+    answer(request, response, ports, { streams, asking, taken }).catch(() => end(response, 500));
   });
   server.maxConnections = MAX_CONNECTIONS;
   const port = await listenOnFirstFree(server, candidates);
@@ -117,6 +122,8 @@ interface Listening {
   /** Each device's open event streams, by its token. */
   readonly streams: Map<string, ServerResponse[]>;
   readonly asking: AsyncLocalStorage<Asker>;
+  /** The keys of each device's last messages, by its token. */
+  readonly taken: Map<string, string[]>;
 }
 
 async function answer(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, listening: Listening): Promise<void> {
@@ -130,7 +137,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
     const device = token === undefined ? null : await ports.phones.device(token);
     if (token === undefined || device === null) return end(response, 401);
     if (route === "GET /events") return stream({ token, device }, response, ports, listening);
-    if (route === "POST /messages") return take({ token, device }, request, response, ports, listening.asking);
+    if (route === "POST /messages") return take({ token, device }, request, response, ports, listening);
     return end(response, 405);
   }
   if (request.method !== "GET") return end(response, 405);
@@ -185,14 +192,26 @@ function write(response: ServerResponse, heard: ToUi | object | null): void {
   if (heard !== null && !response.writableEnded) response.write(`${JSON.stringify(heard)}\n`);
 }
 
-async function take(asker: Asker, request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, asking: AsyncLocalStorage<Asker>): Promise<void> {
+async function take(asker: Asker, request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, { asking, taken }: Listening): Promise<void> {
+  const key = request.headers[MESSAGE_KEY];
+  if (key !== undefined && (typeof key !== "string" || !KEY.test(key))) return end(response, 400);
   const message = await bodyOf(request, MAX_MESSAGE, response);
   if (message === undefined) return;
   if (!isMessage(message)) return end(response, 400);
   if (asker.device === "phone" && !phoneMayAsk(message)) return end(response, 403);
+  // Sent again for want of an answer: taken already, and acted on once.
+  if (key !== undefined && !firstTime(taken, asker.token, key)) return end(response, 202);
   end(response, 202);
   // The work can take minutes: the device follows it on its event stream.
   void asking.run(asker, () => ports.handle(message));
+}
+
+/** Whether a device's message key is new, keeping it with the device's last few. */
+function firstTime(taken: Map<string, string[]>, token: string, key: string): boolean {
+  const keys = taken.get(token) ?? [];
+  if (keys.includes(key)) return false;
+  taken.set(token, [...keys, key].slice(-KEPT_KEYS));
+  return true;
 }
 
 async function serveFile(path: string, response: ServerResponse, file: PhoneServerPorts["file"]): Promise<void> {

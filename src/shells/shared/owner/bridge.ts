@@ -7,6 +7,8 @@ import { fillsClipboard, mayOpen, opening } from "./asks.ts";
 const PAIRING = /^#pair=([\w-]+)$/;
 // Long enough for Mayfly to answer, short enough that a copy that never comes doesn't linger.
 const COPY_WAIT_MS = 10_000;
+// How long the page may take to reach Mayfly before it says it's connecting, so one that connects at once doesn't flash it.
+const CONNECTING_AFTER_MS = 1000;
 
 declare global {
   // Where the tab's page finds Podman Desktop.
@@ -18,8 +20,8 @@ let link: Link | undefined;
 let apps: readonly { readonly name: string; readonly url: string }[] = [];
 /** The text for a copy the owner asked for, which the clipboard waits on. */
 let copying: ((text: string) => void) | undefined;
-/** Whether the owner was told Mayfly isn't answering, which they hear once until it answers again. */
-let toldOffline = false;
+/** Shows that the page is connecting to Mayfly, a moment after it starts to. */
+let connecting: number | undefined;
 /** Whether this device just paired, so on a Pond with no recovery code it shows the owner one, once, right away. */
 let justPaired = false;
 
@@ -79,12 +81,21 @@ function tell(message: ToUi): void {
   window.dispatchEvent(new MessageEvent("message", { data: message }));
 }
 
+// Until Mayfly answers, whether the page has just opened or the way to Mayfly dropped. It goes once Mayfly answers, by itself.
 function status(now: LinkStatus): void {
-  if (now === "unpaired") unpaired("Pair this device again");
-  if (now === "online") toldOffline = false;
-  if (now !== "offline" || toldOffline) return;
-  toldOffline = true;
-  tell({ type: "error", text: "Mayfly isn't answering so it tries again" });
+  if (now === "online" || now === "unpaired") {
+    window.clearTimeout(connecting);
+    connecting = undefined;
+    showConnecting(false);
+    if (now === "unpaired") unpaired("Pair this device again");
+    return;
+  }
+  connecting ??= window.setTimeout(() => showConnecting(true), CONNECTING_AFTER_MS);
+}
+
+function showConnecting(shown: boolean): void {
+  const note = document.getElementById("connecting");
+  if (note !== null) note.hidden = !shown;
 }
 
 function unpaired(why?: string): void {

@@ -157,6 +157,18 @@ describe("the phone page's server", () => {
     assert.deepEqual(handled, [{ type: "send", app: null, request: "split lunch bills" }]);
   });
 
+  it("acts once on a message a device sends again for want of an answer, and refuses a key that isn't one", async () => {
+    const { url, handled } = await serve();
+    const post = (key: string, token = TOKEN) => fetch(`${url}/messages`, { method: "POST", headers: { authorization: `Bearer ${token}`, "idempotency-key": key }, body: JSON.stringify({ type: "health" }) });
+    const key = "0123456789abcdef0123456789abcdef";
+
+    assert.equal((await post(key)).status, 202);
+    assert.equal((await post(key)).status, 202);
+    assert.equal((await post(key, OWNER)).status, 202, "another device's key is its own");
+    assert.equal((await post("not a key")).status, 400);
+    assert.deepEqual(handled, [{ type: "health" }, { type: "health" }]);
+  });
+
   it("refuses a message bigger than four photos at the most Mayfly takes", async () => {
     const { url, handled } = await serve();
     const tooBig = JSON.stringify({ type: "send", app: null, request: "x".repeat(29 * 1024 * 1024) });
