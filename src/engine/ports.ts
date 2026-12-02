@@ -35,6 +35,8 @@ export interface AppData {
   remove(volume: string): Promise<void>;
   /** Every record on a volume, as one JSON object by key. */
   export(volume: string): Promise<string>;
+  /** Puts the records of such an export in place of a volume's, which Podman makes if it has to. */
+  import(volume: string, records: string): Promise<void>;
 }
 
 /** How one container is doing. */

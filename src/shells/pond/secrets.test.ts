@@ -52,3 +52,17 @@ describe("a Pond's secrets", () => {
     assert.equal((await stat(path)).mode & 0o777, 0o600);
   });
 });
+
+describe("secrets from a backup", () => {
+  it("come back beside this Pond's own, which win where both have one", async () => {
+    const { secrets } = await fresh();
+    await secrets.keys.save("https://here", "new-key");
+
+    await secrets.restore({ keys: { "https://here": "old-key", "https://there": "other-key" }, mail: MAIL, backup: { endpoint: "x" } });
+
+    assert.equal(await secrets.keys.get("https://here"), "new-key");
+    assert.equal(await secrets.keys.get("https://there"), "other-key");
+    assert.deepEqual(await secrets.mail.account(), MAIL);
+    assert.equal(await secrets.backup.get(), undefined);
+  });
+});

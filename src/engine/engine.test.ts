@@ -632,6 +632,95 @@ describe("the engine", () => {
   });
 });
 
+/** A Pond's state with two apps, one that keeps records, and someone one is shared with, as a backup holds it. */
+async function backedUpPond() {
+  const old = setUp([reply("lunch"), reply("tasks", "", "export default 2;")], [keeps]);
+  await old.engine.create("split lunch bills");
+  await old.engine.create("keep tasks");
+  await old.engine.addPerson("ana@example.com");
+  await old.engine.share("lunch", "ana@example.com", true);
+  await old.engine.pair((await old.engine.offerPairing(true)).code, "Old phone");
+  await old.engine.newRecoveryCode();
+  return { saved: structuredClone(old.saved()), owner: await old.engine.owner(), apps: await old.engine.list() };
+}
+
+describe("restoring a backup onto a new Pond", () => {
+  const records = async (app: string) => `{\n  "visit:${app}": {}\n}\n`;
+
+  it("brings back the apps, their records, the owner and the people, and runs the apps", async () => {
+    const backup = await backedUpPond();
+    const { engine, volumes, deployed, log } = setUp([]);
+
+    assert.deepEqual(await engine.restoreAll(backup.saved, records), { down: [] });
+
+    assert.deepEqual((await engine.list()).map((app) => [app.name, app.head, app.people]), backup.apps.map((app) => [app.name, app.head, app.people]));
+    assert.deepEqual(await engine.owner(), backup.owner);
+    assert.deepEqual(await engine.people(), ["ana@example.com"]);
+    assert.equal(volumes.get("mayfly-lunch-data"), await records("lunch"));
+    assert.equal(volumes.has("mayfly-tasks-data"), false);
+    assert.equal(deployed.length, 2);
+    assert.ok(log.indexOf("import mayfly-lunch-data") < log.indexOf("deploy"), "the records are there before the app runs");
+  });
+
+  it("keeps the new Pond's own devices and recovery code, which the old ones don't join", async () => {
+    const backup = await backedUpPond();
+    const { engine } = setUp([]);
+    const token = await engine.pair((await engine.offerPairing(true)).code, "New phone");
+    const code = await engine.newRecoveryCode();
+
+    await engine.restoreAll(backup.saved, records);
+
+    assert.deepEqual((await engine.phones()).map((phone) => phone.name), ["New phone"]);
+    assert.ok(await engine.pairedPhone(token));
+    assert.equal(await engine.recoveryWorks(code), true);
+  });
+
+  it("offers no copy of records from before an old change, since those stayed on the old Pond", async () => {
+    const backup = await backedUpPond();
+    const [lunch] = backup.saved.apps;
+    const conversation = [{ from: "mayfly" as const, text: "No", versions: [], took: 0, at: 0, failed: true as const, withBackup: "0a0b0c0d" }];
+    const withCopies = { ...backup.saved, apps: [{ ...lunch!, conversation, backups: [{ id: "0a0b0c0d", at: 0, before: { version: "x" } }] }] };
+    const { engine } = setUp([]);
+
+    await engine.restoreAll(withCopies, records);
+
+    const [app] = await engine.list();
+    assert.deepEqual(app?.backups, []);
+    assert.equal(JSON.stringify(app?.conversation).includes("withBackup"), false);
+  });
+
+  it("refuses a Pond that has apps, and changes nothing", async () => {
+    const backup = await backedUpPond();
+    const { engine, volumes } = setUp([reply("mine")], [keeps]);
+    await engine.create("something of my own");
+
+    await assert.rejects(engine.restoreAll(backup.saved, records), /no apps/);
+
+    assert.deepEqual((await engine.list()).map((app) => app.name), ["mine"]);
+    assert.equal(volumes.has("mayfly-lunch-data"), false);
+  });
+
+  it("changes nothing when an app's records aren't in the backup, so restoring can be tried again", async () => {
+    const backup = await backedUpPond();
+    const { engine, deployed } = setUp([]);
+
+    await assert.rejects(engine.restoreAll(backup.saved, async () => Promise.reject(new Error("no records"))), /no records/);
+
+    assert.deepEqual(await engine.list(), []);
+    assert.equal(deployed.length, 0);
+  });
+
+  it("restores every app when one doesn't start, and says which", async () => {
+    const backup = await backedUpPond();
+    const { engine, deployFailures } = setUp([]);
+    deployFailures.push("no room");
+
+    assert.deepEqual(await engine.restoreAll(backup.saved, records), { down: ["lunch"] });
+
+    assert.deepEqual((await engine.list()).map((app) => app.name), ["lunch", "tasks"]);
+  });
+});
+
 function reply(name: string, summary = "", code = "export default 1;"): string {
   return `name: ${name}\n\`\`\`ts\n${code}\n\`\`\`\n${summary}`;
 }
@@ -1532,6 +1621,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
     },
     remove: async (volume) => void (log.push(`remove ${volume}`), volumes.delete(volume)),
     export: async (volume) => volumes.get(volume) ?? "{}",
+    import: async (volume, records) => void (log.push(`import ${volume}`), volumes.set(volume, records)),
   };
   /** Ports another program holds, where Dex can't listen. */
   const takenPorts = new Set<number>();
@@ -1610,7 +1700,7 @@ function setUp(replies: (string | Error)[], trials: Trial[] = [], named: (id: st
     },
   };
   const engine = createEngine({ store, deployer, observer, identity, models, builder, data, files, phoneNetwork });
-  return { engine, deployed, removed, synced, forgotten, served, tailscale, pods, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes, copyFailures };
+  return { engine, saved: () => state, deployed, removed, synced, forgotten, served, tailscale, pods, log, asked, logged, kept, deployFailures, takenPorts, holdDeploy, triedOn, volumes, copyFailures };
 }
 
 /** The cookie secret an app's proxy got, from the Secret among its objects. */

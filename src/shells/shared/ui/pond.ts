@@ -26,6 +26,9 @@ let pond: PondView | null | undefined;
 let backups: BackupView | null | undefined;
 /** Whether a backup the owner asked for is under way, until the Pond says it ended. */
 let backing = false;
+/** The same for a restore, which only a Pond with no apps offers. */
+let restoring = false;
+let empty = false;
 /** Whether the owner asked for the shell on or off, until the Pond's report agrees. */
 let wanted: { readonly on: boolean; readonly at: number } | undefined;
 let placed = false;
@@ -47,7 +50,13 @@ export function setUpPond(post: Post): void {
   element("backup-form").addEventListener("submit", (event) => {
     event.preventDefault();
     backing = true;
-    post({ type: "pond-backup", settings: { endpoint: value("backup-endpoint"), bucket: value("backup-bucket"), accessKey: value("backup-access-key"), secretKey: value("backup-secret-key"), password: value("backup-password") } });
+    post({ type: "pond-backup", settings: typed() });
+    renderPond();
+  });
+  element("restore-backup").addEventListener("click", () => {
+    if (!element<HTMLFormElement>("backup-form").reportValidity()) return;
+    restoring = true;
+    post({ type: "pond-backup-restore", settings: typed() });
     renderPond();
   });
   element("backup-now").addEventListener("click", () => {
@@ -61,13 +70,15 @@ export function setUpPond(post: Post): void {
 }
 
 /** Shows the Pond's sections where Mayfly runs on one, and asks how it is doing the first time. */
-export function renderPondPlace({ place }: State, post: Post): void {
+export function renderPondPlace({ place, apps }: State, post: Post): void {
+  empty = apps.length === 0;
   const onAPond = place === "pond";
   element("pond").hidden = !onAPond;
   element("pond-shell").hidden = !onAPond;
   element("pond-backups").hidden = !onAPond;
   if (onAPond && !placed) post({ type: "pond" });
   placed = onAPond;
+  if (onAPond) renderBackups();
 }
 
 /** The Pond answered how it is doing. */
@@ -75,6 +86,8 @@ export function receivePond(message: Extract<ToUi, { type: "pond" }>): void {
   pond = message.pond;
   backups = message.backup;
   backing = false;
+  // A restore takes longer than the Pond's next report, which says whether it still runs.
+  restoring &&= message.backup?.running === true;
   renderPond();
 }
 
@@ -87,6 +100,7 @@ export function savedShell(): void {
 export function pondFailed(): void {
   wanted = undefined;
   backing = false;
+  restoring = false;
   renderPond();
 }
 
@@ -128,8 +142,12 @@ function renderBackups(): void {
   element("backup-form").hidden = on;
   element("backup-on").hidden = !on;
   const save = element<HTMLButtonElement>("save-backup");
-  save.disabled = backing;
+  save.disabled = backing || restoring;
   save.replaceChildren(icon("check"), backing ? "Backing up…" : "Save and back up");
+  const restore = element<HTMLButtonElement>("restore-backup");
+  restore.hidden = !empty;
+  restore.disabled = backing || restoring;
+  restore.replaceChildren(icon("refresh"), restoring ? "Restoring…" : "Restore from it");
   const now = element<HTMLButtonElement>("backup-now");
   now.disabled = backing || backups?.running === true;
   now.replaceChildren(icon("download"), backing || backups?.running === true ? "Backing up…" : "Back up now");
@@ -149,6 +167,11 @@ function askPower(action: "restart" | "shutdown", post: Post): void {
   dialog.returnValue = "";
   dialog.addEventListener("close", () => dialog.returnValue === "go" && post({ type: "pond-power", action }), { once: true });
   dialog.showModal();
+}
+
+/** The storage the owner typed, and what unlocks it. */
+function typed() {
+  return { endpoint: value("backup-endpoint"), bucket: value("backup-bucket"), accessKey: value("backup-access-key"), secretKey: value("backup-secret-key"), password: value("backup-password") };
 }
 
 function value(id: string): string {

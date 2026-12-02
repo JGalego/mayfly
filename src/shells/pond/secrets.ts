@@ -15,6 +15,8 @@ export interface SecretsFile {
   readonly keys: KeyStore;
   readonly mail: { account(): Promise<MailAccount | undefined>; save(account: MailAccount): Promise<void>; remove(): Promise<void> };
   readonly backup: { get(): Promise<BackupInput | undefined>; save(settings: BackupInput): Promise<void>; remove(): Promise<void> };
+  /** Brings back the keys and the mail account a backup holds, keeping this Pond's own where it has one. */
+  restore(kept: unknown): Promise<void>;
 }
 
 /** The secrets in one file that only Mayfly's user can read, where a Pond has no secret storage but its disk. */
@@ -44,5 +46,11 @@ export function secretsFile(path: string): SecretsFile {
       save: (settings) => change((secrets) => ({ ...secrets, backup: settings })),
       remove: () => change(({ backup: _gone, ...secrets }) => secrets),
     },
+    restore: (kept) =>
+      change((secrets) => {
+        const { keys = {}, mail } = (kept ?? {}) as Partial<Secrets>;
+        const account = secrets.mail ?? mail;
+        return { ...secrets, keys: { ...keys, ...secrets.keys }, ...(account === undefined ? {} : { mail: account }) };
+      }),
   };
 }

@@ -16,6 +16,7 @@ import { providersOf, providerView, withoutProvider, withProvider, type NewProvi
 import { CODE_REFUSED, codeWorks, offerPairing, phoneWith, withDevice, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
 import { newRecoveryCode, RECOVERY_REFUSED, recoveryWorks, withoutRecovery } from "./recovery.ts";
 import { closing, phoneDoors } from "./phone-doors.ts";
+import { upgradeState } from "./saved-state.ts";
 import { findApp, findVersion, runningVersion, withApp, withoutApp, type App, type Author, type Backup, type ModelCall, type Owner, type PairedPhone, type Person, type State, type Turn, type Version } from "./state.ts";
 import { UNWATCHED, type Watcher } from "./step.ts";
 import { addUsage, metered, NO_USAGE, type Usage } from "./usage.ts";
@@ -160,6 +161,11 @@ export interface Engine {
   remove(name: string): Promise<void>;
   /** Puts back the records of one of an app's backups, once the running version fits them. The records it replaces become a backup too. */
   restore(name: string, backup: string, watch?: Watcher): Promise<AppView>;
+  /**
+   * Brings a backup's apps, their records, the owner and the people onto a Mayfly with no apps, and runs the apps. Its own paired
+   * devices and recovery code stay. Says which apps didn't start, which Start tries again.
+   */
+  restoreAll(saved: unknown, records: (app: string) => Promise<string>): Promise<{ readonly down: readonly string[] }>;
   /** Every record an app keeps, as one JSON object by key. */
   exportData(name: string): Promise<string>;
   /** Who signs in to the apps. Created on first use. */
@@ -762,6 +768,44 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     for (const id of filesOf(app)) if (!kept.has(id)) await files.remove(id);
   }
 
+  async function restoredAll(saved: unknown, records: (app: string) => Promise<string>): Promise<{ readonly down: readonly string[] }> {
+    const here = await store.load();
+    if (here.apps.length > 0) throw new Error("Restore onto a Pond with no apps");
+    const kept = upgradeState(saved);
+    const apps = kept.apps.map(withoutCopies);
+    // Read and put in before anything is kept: a backup that lacks some leaves a Pond with no apps, to restore again.
+    for (const app of apps) if (app.keepsData === true) await data.import(dataVolumeName(app.name), await records(app.name));
+    const restored: State = {
+      ...here,
+      owner: kept.owner,
+      people: kept.people,
+      ...(kept.providers === undefined ? {} : { providers: kept.providers }),
+      apps,
+      spent: addUsage(kept.spent, here.spent),
+      calls: [...kept.calls, ...here.calls],
+    };
+    await store.save(restored);
+    return runRestored(restored);
+  }
+
+  /** Runs sign-in and each restored app, going on to the next when one doesn't start. */
+  async function runRestored(state: State): Promise<{ readonly down: readonly string[] }> {
+    let ready = await syncSignIn(state);
+    const down: string[] = [];
+    for (const { name } of state.apps) {
+      const app = existingApp(ready, name);
+      const running = runningVersion(app);
+      if (running === undefined) continue;
+      try {
+        ready = await runApp(ready, app, await builtToRun(app, running));
+      } catch {
+        down.push(name);
+      }
+    }
+    await store.save(ready);
+    return { down };
+  }
+
   /** Closes the phone's doors once the apps run without them. The apps carry on at their localhost addresses. */
   async function phoneTurnedOff(): Promise<void> {
     const state = await store.load();
@@ -950,6 +994,10 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     restore(name, id, watch = UNWATCHED) {
       const said = `Restore backup \`${id}\``;
       return recording(name, said, [], () => changing(() => restored(name, id, said, watch)));
+    },
+
+    restoreAll(saved, records) {
+      return changing(() => restoredAll(saved, records));
     },
 
     async exportData(name) {
@@ -1196,6 +1244,11 @@ export function createEngine({ store, deployer, observer, identity, models, buil
     },
   };
   return engine;
+}
+
+/** An app as a backup brings it back: without the copies of its records, which stayed on the Pond it came from. */
+function withoutCopies({ backups: _stayed, conversation, ...app }: App): App {
+  return { ...app, conversation: conversation.map((turn) => (turn.from === "mayfly" && turn.withBackup !== undefined ? (({ withBackup: _gone, ...rest }) => rest)(turn) : turn)) };
 }
 
 /** The apps shared with someone. */

@@ -100,6 +100,20 @@ describe("the Podman builder", () => {
     for (const volume of ["mayfly-none-data", "mayfly-copied-data"]) assert.notEqual(spawnSync("podman", ["volume", "exists", volume]).status, 0, volume);
   });
 
+  it("puts an export of records back on a volume of its own, for the app to read", async () => {
+    const data = podmanData(RUNTIME_IMAGE);
+    removed.push("mayfly-exported-data", "mayfly-imported-data");
+    const tally = await builder.build("imported", readFileSync("test/fixtures/tally-app/routes.ts", "utf8"));
+    built.push(tally);
+    keep(tally, "mayfly-exported-data", { "visit:a": { count: 3 }, "visit:b": { count: 4 } });
+
+    await data.import("mayfly-imported-data", await data.export("mayfly-exported-data"));
+
+    assert.deepEqual(stored(tally, "mayfly-imported-data"), { "visit:a": { count: 3 }, "visit:b": { count: 4 } });
+    await assert.rejects(data.import("mayfly-imported-data", "{\n"), /isn't a whole export/);
+    assert.deepEqual(stored(tally, "mayfly-imported-data"), { "visit:a": { count: 3 }, "visit:b": { count: 4 } });
+  });
+
   it("tags an image by its code and runtime, so the same routes give the same image, and a new runtime a new one", async () => {
     const routes = 'import { Hono } from "hono";\nexport default new Hono();\n';
 

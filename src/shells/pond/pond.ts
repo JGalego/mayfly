@@ -62,7 +62,16 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
   });
   // Every night before the update, the Pond's timer asks for one, and the owner can ask for one: of Mayfly's own files, and of what
   // each app keeps.
-  const backups = pondBackups({ sources: { data, apps: () => engine.list(), records: (app) => engine.exportData(app) }, secrets: secrets.backup });
+  const backups = pondBackups({
+    sources: { data, apps: () => engine.list(), records: (app) => engine.exportData(app) },
+    secrets: secrets.backup,
+    restore: async (backup) => {
+      const brought = await engine.restoreAll(backup.state, backup.records);
+      await secrets.restore(backup.secrets);
+      await settings.restore(backup.settings);
+      return brought;
+    },
+  });
   const pages = openPages();
   let server: PhoneServer | undefined;
   const page = phoneCreation({
@@ -229,6 +238,8 @@ interface SettingsFile {
   saveModels(models: Models): Promise<void>;
   developer(): boolean;
   saveDeveloper(on: boolean): Promise<void>;
+  /** Brings back the choices a backup holds, in place of a new Pond's. */
+  restore(kept: unknown): Promise<void>;
 }
 
 /** The owner's choices, in a file beside the state, and in memory so the page always has them at hand. */
@@ -243,5 +254,6 @@ async function settingsFile(path: string): Promise<SettingsFile> {
     saveModels: (models) => save({ ...saved, models }),
     developer: () => saved.developer ?? false,
     saveDeveloper: (on) => save({ ...saved, developer: on }),
+    restore: (kept) => save({ ...saved, ...(kept as typeof saved | undefined) }),
   };
 }

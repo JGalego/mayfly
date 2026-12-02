@@ -9,6 +9,12 @@ import { readJson, writeJson } from "./json-file.ts";
  */
 export const STATE_VERSION = 1;
 
+/** A saved state without the version that says which Mayfly wrote it, if this one can read it. */
+export function readableState(saved: unknown): unknown {
+  if (versionOf(saved) > STATE_VERSION) throw new Error("That was saved by a newer Mayfly so update this Pond first");
+  return withoutVersion(saved);
+}
+
 /** The state in one JSON file, and a copy of it a Pond keeps before an update. */
 export interface JsonFileStore extends StateStore {
   /** Keeps the state as it is now beside the file, for an older Mayfly to put back if a rollback gives it a state from a newer one. */

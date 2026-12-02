@@ -9,7 +9,7 @@ import { mailAccountView, outgoing, readMailAccount, saveMailAccount, type MailA
 import type { Activity, FromUi, MailAbout, Progress, ToUi, Upload, Work } from "./messages.ts";
 import { makeDefault, modelViews, readModel, removeModel, saveModel } from "./model-settings.ts";
 import { phonePageUrl } from "./phone-creation.ts";
-import type { PondPorts } from "./pond-status.ts";
+import type { BackupInput, PondPorts } from "./pond-status.ts";
 import type { Models, ModelSetting } from "./settings.ts";
 
 const MAX_REQUEST = 2000;
@@ -170,6 +170,8 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return askPond(session, (pond) => pond.backup.save(request.settings), "Backed up", "backup");
     case "pond-backup-now":
       return askPond(session, (pond) => pond.backup.now(), "Backed up");
+    case "pond-backup-restore":
+      return restorePond(request.settings, session);
     case "pond-backup-off":
       return askPond(session, (pond) => pond.backup.remove(), "Backups off", "backup");
     case "forget-phone": {
@@ -540,6 +542,13 @@ async function askPond(session: Session, ask: (pond: PondPorts) => Promise<strin
   await showPond(session);
 }
 
+/** Restores the Pond from a backup, then shows what came back: apps, people and keys, whether or not every app started. */
+async function restorePond(settings: BackupInput, session: Session): Promise<void> {
+  if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
+  await askPond(session, (pond) => pond.backup.restore(settings), "Restored", "backup");
+  await showState(session);
+}
+
 async function addProvider(provider: NewProvider, session: Session): Promise<void> {
   if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
   const added = await session.engine.addProvider(provider);
@@ -771,7 +780,8 @@ function readRequest(message: unknown): FromUi | undefined {
       return typeof fields.keys === "string" && fields.keys.length <= MAX_KEYS_TEXT ? { type, keys: fields.keys } : undefined;
     case "pond-power":
       return fields.action === "restart" || fields.action === "shutdown" ? { type, action: fields.action } : undefined;
-    case "pond-backup": {
+    case "pond-backup":
+    case "pond-backup-restore": {
       const settings = fields.settings as Record<string, unknown> | null | undefined;
       const parts = ["endpoint", "bucket", "accessKey", "secretKey", "password"].map((key) => settings?.[key]);
       if (!parts.every((part): part is string => typeof part === "string" && part.length <= MAX_REQUEST)) return undefined;

@@ -89,6 +89,8 @@ export type FromUi =
   /** Where the Pond's backups go and what unlocks them, tried with a backup at once. */
   | { readonly type: "pond-backup"; readonly settings: BackupInput }
   | { readonly type: "pond-backup-now" }
+  /** Brings the latest backup in the storage given onto a Pond with no apps. */
+  | { readonly type: "pond-backup-restore"; readonly settings: BackupInput }
   | { readonly type: "pond-backup-off" }
   | { readonly type: "developer"; readonly on: boolean }
   | { readonly type: "health" }

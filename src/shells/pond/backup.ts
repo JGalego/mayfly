@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { readJson, writeJson } from "../../adapters/json-file/json-file.ts";
+import { readableState } from "../../adapters/json-file/json-file-store.ts";
+import { parseAppName } from "../../core/manifest.ts";
 import { parseBackupInput, type BackupInput, type BackupPorts, type BackupView } from "../shared/pond-status.ts";
 
 const exec = promisify(execFile);
@@ -44,17 +46,29 @@ export const resticOnPath: Restic = async (args, env) => {
   }
 };
 
+/** What a backup brings back, besides the attached files, which are put in place before the rest. */
+export interface Restored {
+  readonly state: unknown;
+  readonly settings: unknown;
+  readonly secrets: unknown;
+  /** An app's records, as they were exported. */
+  readonly records: (app: string) => Promise<string>;
+}
+
+/** Brings what a backup holds into Mayfly, and says which apps didn't start. */
+export type Restore = (backup: Restored) => Promise<{ readonly down: readonly string[] }>;
+
 interface Last {
   readonly at: number;
   readonly problem: string | null;
 }
 
 /**
- * Backs the Pond up to storage the owner picks: Mayfly's state, secrets, settings and attached files, and each app's records, in one
+ * Backs the Pond up to storage the owner picks, and restores a new one from it: Mayfly's state, secrets, settings and attached files, and each app's records, in one
  * restic repository, every night and when asked. restic encrypts all of it with the owner's password, secrets included, and the keys
  * reach it in its environment, never on a command line. What a restore needs is the password.
  */
-export function pondBackups({ sources, secrets, restic = resticOnPath, now = Date.now }: { readonly sources: BackupSources; readonly secrets: BackupSecrets; readonly restic?: Restic; readonly now?: () => number }): BackupPorts {
+export function pondBackups({ sources, secrets, restore, restic = resticOnPath, now = Date.now }: { readonly sources: BackupSources; readonly secrets: BackupSecrets; readonly restore: Restore; readonly restic?: Restic; readonly now?: () => number }): BackupPorts {
   const statusFile = join(sources.data, "backup-status.json");
   let running = false;
 
@@ -119,7 +133,59 @@ export function pondBackups({ sources, secrets, restic = resticOnPath, now = Dat
     }
   }
 
+  /** Brings back the latest backup in the repository, and says which apps didn't start, or null where there is no repository. */
+  async function bringBack(config: BackupInput): Promise<readonly string[] | null> {
+    const env = environment(config);
+    // Asked as a backup asks, since opening what isn't there retries for a quarter of an hour. One made by the asking is empty.
+    try {
+      await restic(["init"], env);
+      return null;
+    } catch (error) {
+      if (!ALREADY_MADE.test((error as Error).message)) throw error;
+    }
+    await restic(["unlock"], env);
+    const target = join(sources.data, "restore-staging");
+    await rm(target, { recursive: true, force: true });
+    try {
+      await restic(["restore", "latest", ...MARK, "--target", target, "--quiet"], env);
+      // restic puts back the whole path it backed up, which on every Pond is Mayfly's folder.
+      const folder = join(target, sources.data, "backup-staging");
+      const saved = await readJson(join(folder, "state.json"));
+      if (saved === undefined) throw new Error("That backup holds no apps");
+      const state = readableState(saved);
+      await cp(join(folder, "files"), join(sources.data, "files"), { recursive: true }).catch(missing);
+      const { down } = await restore({
+        state,
+        settings: await readJson(join(folder, "settings.json")),
+        secrets: await readJson(join(folder, "secrets.json")),
+        records: (app) => readFile(join(folder, "records", `${parseAppName(app)}.json`), "utf8"),
+      });
+      return down;
+    } finally {
+      await rm(target, { recursive: true, force: true });
+    }
+  }
+
   return {
+    async restore(given) {
+      const settings = parseBackupInput(given);
+      if ("problem" in settings) return settings.problem;
+      if (running) return "A backup is already running";
+      running = true;
+      try {
+        const down = await bringBack(settings);
+        if (down === null) return "There's no backup there";
+        await secrets.save(settings);
+        return down.length === 0 ? undefined : `Restored but ${down.map((app) => `\`${app}\``).join(" and ")} didn't start`;
+      } catch (error) {
+        const problem = said(error, settings);
+        console.error(`restore: ${problem}`);
+        return problem;
+      } finally {
+        running = false;
+      }
+    },
+
     async status() {
       const config = await secrets.get();
       const last = (await readJson(statusFile).catch(() => undefined)) as Last | undefined;

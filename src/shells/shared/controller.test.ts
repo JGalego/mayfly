@@ -984,6 +984,17 @@ function stateOf(message: ToUi | undefined) {
 }
 
 describe("what the owner asks of their Pond", () => {
+  it("restores from the storage given, shows the apps that came back, and clears the form", async () => {
+    const { handle, posted, pondAsked } = setUp({ apps: [lunch], place: "pond" });
+    const settings = { endpoint: "https://s3.example.com", bucket: "my-pond", accessKey: "a", secretKey: "b", password: "a long backup password" };
+
+    await handle({ type: "pond-backup-restore", settings });
+
+    assert.deepEqual(pondAsked, ["restore from my-pond"]);
+    assert.ok(posted.some((message) => message.type === "state"));
+    assert.ok(posted.some((message) => message.type === "form-saved" && message.form === "backup"));
+  });
+
   it("tells the page how the Pond is doing, and nothing on a computer", async () => {
     const onPond = setUp({ apps: [lunch], place: "pond" });
     const onComputer = setUp({ apps: [lunch] });
@@ -1185,6 +1196,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       calls.push(`undo ${name} with ${id}`);
       return lunch;
     },
+    restoreAll: async () => ({ down: [] }),
     restore: async (name, id) => {
       calls.push(`restore ${name} ${id}`);
       return apps.find((app) => app.name === name) ?? lunch;
@@ -1357,6 +1369,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
               save: async (settings: { bucket: string }) => (pondAsked.push(`backup to ${settings.bucket}`), pondProblem),
               now: async () => (pondAsked.push("backup now"), pondProblem),
               remove: async () => (pondAsked.push("backups off"), pondProblem),
+              restore: async (settings: { bucket: string }) => (pondAsked.push(`restore from ${settings.bucket}`), pondProblem),
             },
           },
         }

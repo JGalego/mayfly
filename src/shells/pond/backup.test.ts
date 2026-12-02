@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BackupInput } from "../shared/pond-status.ts";
@@ -40,6 +40,7 @@ function setUp({ configured = true, resticFails, repositoryExists = true }: { co
   const backups = pondBackups({
     sources: { data, apps: async () => [{ name: "lunch-split", keepsData: true }, { name: "no-data" }], records: async (app) => `{"visit:${app}":1}` },
     secrets,
+    restore: async () => ({ down: [] }),
     restic,
     now: () => 1_800_000_000_000,
   });
@@ -132,7 +133,7 @@ describe("backing a Pond up", () => {
     let release = (): void => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     const secrets: BackupSecrets = { get: async () => SETTINGS, save: async () => undefined, remove: async () => undefined };
-    const backups = pondBackups({ sources: { data, apps: async () => [], records: async () => "{}" }, secrets, restic: async (args) => (args[0] === "backup" ? held.then(() => "") : ""), now: () => 1 });
+    const backups = pondBackups({ sources: { data, apps: async () => [], records: async () => "{}" }, secrets, restore: async () => ({ down: [] }), restic: async (args) => (args[0] === "backup" ? held.then(() => "") : ""), now: () => 1 });
 
     const first = backups.now();
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -183,5 +184,98 @@ describe("setting the backups up", () => {
 
     assert.equal(kept(), undefined);
     assert.deepEqual(await backups.status(), { configured: false, endpoint: null, bucket: null, running: false, last: null });
+  });
+});
+
+/** A new Pond's backups, with a restic whose storage holds a backup of another's, restored where it is asked to. */
+function newPond({ state = '{"apps":[],"version":1}', held = true, down = [], refuses }: { state?: string; held?: boolean; down?: readonly string[]; refuses?: string } = {}) {
+  const here = join(data, "new");
+  mkdirSync(here);
+  let kept: BackupInput | undefined;
+  const secrets: BackupSecrets = { get: async () => kept, save: async (settings) => void (kept = settings), remove: async () => void (kept = undefined) };
+  const asked: string[] = [];
+  const restored: { state: unknown; settings: unknown; secrets: unknown; records: string }[] = [];
+  const restic: Restic = async (args) => {
+    asked.push(args[0] as string);
+    if (args[0] === "init" && held) throw new Error("Fatal: create key in repository failed: repository master key and config already initialized");
+    if (args[0] === "restore") {
+      const folder = join(args[args.indexOf("--target") + 1] as string, here, "backup-staging");
+      mkdirSync(join(folder, "records"), { recursive: true });
+      mkdirSync(join(folder, "files"), { recursive: true });
+      writeFileSync(join(folder, "state.json"), state);
+      writeFileSync(join(folder, "settings.json"), '{"developer":true}');
+      writeFileSync(join(folder, "secrets.json"), '{"keys":{"a":"b"}}');
+      writeFileSync(join(folder, "files", "ab12"), "an attached file");
+      writeFileSync(join(folder, "records", "lunch-split.json"), "{\n}\n");
+    }
+    return "";
+  };
+  const backups = pondBackups({
+    sources: { data: here, apps: async () => [], records: async () => "" },
+    secrets,
+    restore: async (backup) => {
+      if (refuses !== undefined) throw new Error(refuses);
+      restored.push({ state: backup.state, settings: backup.settings, secrets: backup.secrets, records: await backup.records("lunch-split") });
+      return { down };
+    },
+    restic,
+  });
+  return { backups, asked, restored, here, kept: () => kept };
+}
+
+describe("restoring a Pond", () => {
+  it("brings back what the latest backup holds, its files too, and goes on backing up there", async () => {
+    const { backups, asked, restored, here, kept } = newPond();
+
+    assert.equal(await backups.restore(SETTINGS), undefined);
+
+    assert.deepEqual(asked, ["init", "unlock", "restore"]);
+    assert.deepEqual(restored, [{ state: { apps: [] }, settings: { developer: true }, secrets: { keys: { a: "b" } }, records: "{\n}\n" }]);
+    assert.equal(readFileSync(join(here, "files", "ab12"), "utf8"), "an attached file");
+    assert.deepEqual(kept(), SETTINGS);
+    assert.equal(existsSync(join(here, "restore-staging")), false, "nothing of the backup is left lying about");
+  });
+
+  it("says there's no backup where there was none, and keeps nothing", async () => {
+    const { backups, asked, kept } = newPond({ held: false });
+
+    assert.equal(await backups.restore(SETTINGS), "There's no backup there");
+
+    assert.deepEqual(asked, ["init"]);
+    assert.equal(kept(), undefined);
+  });
+
+  it("refuses a backup from a newer Mayfly, which this one could misread", async () => {
+    const { backups, restored, kept } = newPond({ state: '{"apps":[],"version":99}' });
+
+    assert.match((await backups.restore(SETTINGS)) ?? "", /newer Mayfly/);
+
+    assert.deepEqual(restored, []);
+    assert.equal(kept(), undefined);
+  });
+
+  it("says what stood in the way, and none of what unlocks the backups", async () => {
+    const { backups, here, kept } = newPond({ refuses: `no room for ${SETTINGS.password}` });
+
+    const problem = (await backups.restore(SETTINGS)) ?? "";
+
+    assert.match(problem, /no room for …/);
+    assert.equal(kept(), undefined);
+    assert.equal(existsSync(join(here, "restore-staging")), false);
+  });
+
+  it("says which apps didn't start, once restored", async () => {
+    const { backups, kept } = newPond({ down: ["lunch-split"] });
+
+    assert.equal(await backups.restore(SETTINGS), "Restored but `lunch-split` didn't start");
+
+    assert.deepEqual(kept(), SETTINGS);
+  });
+
+  it("checks what was typed, as setting backups up does", async () => {
+    const { backups, asked } = newPond();
+
+    assert.equal(await backups.restore({ ...SETTINGS, bucket: "No Spaces" }), "That is not a bucket's name");
+    assert.deepEqual(asked, []);
   });
 });

@@ -56,6 +56,8 @@ export interface BackupPorts {
   now(): Promise<string | undefined>;
   /** Forgets where the backups go. What is already there stays. */
   remove(): Promise<string | undefined>;
+  /** Brings the latest backup there onto a Pond with no apps, and goes on backing up there, or says what stood in the way. */
+  restore(settings: BackupInput): Promise<string | undefined>;
 }
 
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
