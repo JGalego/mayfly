@@ -97,6 +97,32 @@ describe("the engine on Podman with Dex", () => {
     await engine.remove("visits");
     for (const volume of ["mayfly-visits-data", ...backups.map((kept) => `mayfly-backup-${kept.id}`)]) assert.notEqual(spawnSync("podman", ["volume", "exists", volume]).status, 0, volume);
   });
+
+  // What a Pond's restore does once restic has put the files back: a Mayfly with no apps, given a saved state and each app's export.
+  it("restores an app and its records onto a Mayfly with no apps, where the owner signs in as before", async () => {
+    writes = { name: "restored", fixture: "tally-app" };
+    const app = await engine.create("count my visits again");
+    images.push(...imagesOf(await store.load()));
+    await waitUntilUp("http://localhost:5556/dex/healthz");
+    await waitUntilUp(app.url);
+    const owner = await engine.owner();
+    const before = new Browser();
+    assert.match((await before.submit(await before.get(app.url), { login: owner.email, password: owner.password })).body, /Visits: 1/);
+    assert.match(await visit(before, app.url), /Visits: 2/);
+    const saved = structuredClone(await store.load());
+    const records = await engine.exportData("restored");
+    await engine.remove("restored");
+    assert.notEqual(spawnSync("podman", ["volume", "exists", "mayfly-restored-data"]).status, 0);
+
+    assert.deepEqual(await engine.restoreAll(saved, async () => records), { down: [] });
+
+    await waitUntilUp("http://localhost:5556/dex/healthz");
+    const [restored] = await engine.list();
+    await waitUntilUp(restored!.url);
+    const browser = new Browser();
+    assert.match((await browser.submit(await browser.get(restored!.url), { login: owner.email, password: owner.password })).body, /Visits: 3/);
+    await engine.remove("restored");
+  });
 });
 
 /** Visits the app signed in, once the app answers rather than its proxy saying it can't reach it yet, which leaves the app's count alone. */
