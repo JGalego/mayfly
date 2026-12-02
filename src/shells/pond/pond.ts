@@ -22,6 +22,7 @@ import { pageFiles, startPhoneServer, type PhoneServer } from "../shared/phone-s
 import { RUNTIME_IMAGE } from "../shared/runtime-image.ts";
 import { FIRST_MODELS, modelFor, type Models } from "../shared/settings.ts";
 import { startControl } from "./control.ts";
+import { pondHelper } from "./helper.ts";
 import { controlSocket, dataFolder } from "./paths.ts";
 import { secretsFile, type SecretsFile } from "./secrets.ts";
 
@@ -209,6 +210,8 @@ async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, 
     mail: { ...secrets.mail, verify, send: (account, message) => send(account, { ...message, images: [{ ...LOGO, content: icon }] }) },
     place: "pond",
     showRecoveryCode: async (code) => tell()?.tell({ type: "recovery-code", code }),
+    // The owner's shell, updating now and the power: what the Pond's root helper does when asked, and the Pond's status.
+    pond: pondHelper(),
   };
 }
 

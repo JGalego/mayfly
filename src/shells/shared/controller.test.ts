@@ -983,6 +983,67 @@ function stateOf(message: ToUi | undefined) {
   return message?.type === "state" ? message : undefined;
 }
 
+describe("what the owner asks of their Pond", () => {
+  it("tells the page how the Pond is doing, and nothing on a computer", async () => {
+    const onPond = setUp({ apps: [lunch], place: "pond" });
+    const onComputer = setUp({ apps: [lunch] });
+
+    await onPond.handle({ type: "pond" });
+    await onComputer.handle({ type: "pond" });
+
+    assert.deepEqual(onPond.posted.at(-1), { type: "pond", pond: { checks: [{ name: "Mayfly", light: "ok", text: "answering" }], shell: { keys: [], running: false, command: null }, host: "pond.tail1a2b.ts.net", timezone: "UTC", stale: false } });
+    assert.deepEqual(onComputer.posted.at(-1), { type: "pond", pond: null });
+  });
+
+  it("turns the shell on with the keys given and off again, and says so", async () => {
+    const { handle, posted, pondAsked } = setUp({ apps: [lunch], place: "pond" });
+
+    await handle({ type: "pond-shell", keys: "ssh-ed25519 AAAA me" });
+    await handle({ type: "pond-shell-off" });
+
+    assert.deepEqual(pondAsked, ["shell on ssh-ed25519 AAAA me", "shell off"]);
+    assert.deepEqual(posted.filter((message) => message.type === "notice"), [{ type: "notice", text: "Shell on" }, { type: "notice", text: "Shell off" }]);
+    assert.equal(posted.filter((message) => message.type === "form-saved" && message.form === "shell").length, 2);
+  });
+
+  it("updates now, restarts and shuts down, each with a word of its own", async () => {
+    const { handle, posted, pondAsked } = setUp({ apps: [lunch], place: "pond" });
+
+    await handle({ type: "pond-update" });
+    await handle({ type: "pond-power", action: "restart" });
+    await handle({ type: "pond-power", action: "shutdown" });
+
+    assert.deepEqual(pondAsked, ["update", "restart", "shutdown"]);
+    assert.deepEqual(posted.filter((message) => message.type === "notice").map((message) => (message as { text: string }).text), ["Updating now", "Restarting", "Shutting down"]);
+  });
+
+  it("says what the Pond says stood in the way, and tells the page nothing was done", async () => {
+    const { handle, posted } = setUp({ apps: [lunch], place: "pond", pondProblem: "That is not a public key" });
+
+    await handle({ type: "pond-shell", keys: "hello" });
+
+    assert.deepEqual(posted.at(-1), { type: "error", text: "That is not a public key" });
+    assert.ok(!posted.some((message) => message.type === "form-saved" || message.type === "notice"));
+  });
+
+  it("is only for a Pond", async () => {
+    const { handle, posted, pondAsked } = setUp({ apps: [lunch] });
+
+    for (const message of [{ type: "pond-shell", keys: "k" }, { type: "pond-shell-off" }, { type: "pond-update" }, { type: "pond-power", action: "restart" }] as const) await handle(message);
+
+    assert.deepEqual(pondAsked, []);
+    assert.equal(posted.filter((message) => message.type === "error" && message.text === "Only a Pond has that").length, 4);
+  });
+
+  it("takes only requests of the right shape, and not a power that isn't one", async () => {
+    const { handle, pondAsked } = setUp({ apps: [lunch], place: "pond" });
+
+    for (const message of [{ type: "pond-shell", keys: 7 }, { type: "pond-shell", keys: "k".repeat(8001) }, { type: "pond-shell" }, { type: "pond-power", action: "reboot" }, { type: "pond-power" }]) await handle(message);
+
+    assert.deepEqual(pondAsked, []);
+  });
+});
+
 describe("the recovery code", () => {
   it("shows a new one to the device that asked, and says one is set", async () => {
     const { handle, posted, shownCodes } = setUp({ apps: [lunch], place: "pond" });
@@ -1045,11 +1106,13 @@ interface Options {
   healthFails?: string;
   /** Why starting an app for Mayfly's own reasons fails. */
   startFails?: string;
+  /** What a Pond's helper says stood in the way of whatever it is asked, if anything. */
+  pondProblem?: string;
   /** Where Mayfly runs: the computer, unless a test says a Pond. */
   place?: "computer" | "pond";
 }
 
-function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails, phoneTrouble, healthFails, startFails, place = "computer" }: Options) {
+function setUp({ apps, created: made = lunch, steps = [], developer: developing = false, keyFor = [OPENAI_ENDPOINT], createFails, changeFails, waitForCreate = false, stopped: stoppedApps = [], running: runningApps = [], phones: paired = [], phoneFails, pageStopFails, postFails = [], signInFails, sendFails, phoneTrouble, healthFails, startFails, pondProblem, place = "computer" }: Options) {
   let phoneHost: string | null = null;
   let trouble: string | null = null;
   let phoneCreation = false;
@@ -1070,6 +1133,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
   let autostart = false;
   let recovery = false;
   const shownCodes: string[] = [];
+  const pondAsked: string[] = [];
   let providers: SignInProvider[] = [];
   let finish = (): void => {};
   const created = new Promise<void>((resolve) => (finish = resolve));
@@ -1258,6 +1322,16 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     },
     place,
     ...(place === "pond" ? { showRecoveryCode: async (code: string) => void shownCodes.push(code) } : {}),
+    ...(place === "pond"
+      ? {
+          pond: {
+            status: async () => ({ checks: [{ name: "Mayfly", light: "ok" as const, text: "answering" }], shell: { keys: [], running: false, command: null }, host: "pond.tail1a2b.ts.net", timezone: "UTC", stale: false }),
+            shell: async (keys: string | null) => (pondAsked.push(keys === null ? "shell off" : `shell on ${keys}`), pondProblem),
+            update: async () => (pondAsked.push("update"), pondProblem),
+            power: async (action: "restart" | "shutdown") => (pondAsked.push(action), pondProblem),
+          },
+        }
+      : {}),
     phonePage: {
       start: async () => void calls.push("serve the phone page"),
       stop: async () => {
@@ -1285,5 +1359,5 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     },
   });
   const mail = { account: () => account, verified, sent };
-  return { handle, posted, opened, copied, calls, savedKeys, models: () => models, finish, notes, mail, saved, shownCodes };
+  return { handle, posted, opened, copied, calls, savedKeys, models: () => models, finish, notes, mail, saved, shownCodes, pondAsked };
 }

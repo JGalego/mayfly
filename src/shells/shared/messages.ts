@@ -5,6 +5,7 @@ import type { Step } from "../../engine/step.ts";
 import type { Usage } from "../../engine/usage.ts";
 import type { Examination } from "./doctor.ts";
 import type { MailAccountView } from "./mail-account.ts";
+import type { PondView } from "./pond-status.ts";
 import type { ModelSetting } from "./settings.ts";
 
 /** A model as the page shows it: its settings, its name, and whether its key is saved. Never the key. */
@@ -77,6 +78,14 @@ export type FromUi =
   /** A provider people may sign in through, as the owner registered Mayfly with it. */
   | { readonly type: "add-provider"; readonly provider: NewProvider }
   | { readonly type: "remove-provider"; readonly id: string }
+  /** What the Pond says of itself, for Settings. Only a Pond has any. */
+  | { readonly type: "pond" }
+  /** Turns the owner's shell on with these public keys, one a line, or off. Only a Pond has one. */
+  | { readonly type: "pond-shell"; readonly keys: string }
+  | { readonly type: "pond-shell-off" }
+  /** Updates the Pond now, in place of tonight. */
+  | { readonly type: "pond-update" }
+  | { readonly type: "pond-power"; readonly action: "restart" | "shutdown" }
   | { readonly type: "developer"; readonly on: boolean }
   | { readonly type: "health" }
   | { readonly type: "ledger" }
@@ -174,7 +183,9 @@ export type ToUi =
   | { readonly type: "code"; readonly app: string; readonly version: string; readonly routes: string; readonly thinking: string }
   | { readonly type: "notice"; readonly text: string }
   /** A form's save went through, so the page can close it: until then it keeps what was typed. */
-  | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" | "provider" }
+  | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" | "provider" | "shell" }
+  /** How the Pond is doing, or null when this Mayfly runs on a computer, or the Pond has not said. */
+  | { readonly type: "pond"; readonly pond: PondView | null }
   /** The phone page's link with a pairing code, for the computer to show as a QR code until it expires. */
   | { readonly type: "pairing"; readonly url: string; readonly expires: number }
   /** Asks the owner whether to email someone about what just changed for them. */

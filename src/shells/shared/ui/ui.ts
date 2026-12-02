@@ -33,6 +33,7 @@ import { renderMail, savedMail, setUpMail } from "./mail.ts";
 import { renderProviders, savedProvider, setUpProviders } from "./providers.ts";
 import { qrCode } from "./qr.ts";
 import { renderPlace } from "./place.ts";
+import { receivePond, renderPondPlace, savedShell, setUpPond } from "./pond.ts";
 import { renderRecovery, setUpRecovery, showRecoveryCode } from "./recovery.ts";
 import { onPhone } from "../../../core/phone.ts";
 import { phonePageUrl } from "../phone-creation.ts";
@@ -272,6 +273,7 @@ element("send-pairing").addEventListener("click", () => {
   if (pairingUrl !== undefined) navigator.share({ title: "Pair with Mayfly", url: pairingUrl }).catch(() => undefined);
 });
 setUpRecovery(post);
+setUpPond(post);
 element<HTMLInputElement>("phone-access").addEventListener("change", (event) => {
   phoneSwitching = true;
   post({ type: "phone", on: (event.target as HTMLInputElement).checked });
@@ -289,6 +291,8 @@ function receive(message: ToUi): void {
       return receiveState(message);
     case "form-saved":
       return closeSaved(message.form);
+    case "pond":
+      return receivePond(message);
     case "progress":
       if (state !== undefined) state = { ...state, working: message.working };
       return render();
@@ -347,6 +351,7 @@ function closeSaved(form: Extract<ToUi, { type: "form-saved" }>["form"]): void {
   if (form === "model" && savedModel(true)) askDoctor();
   if (form === "mail") savedMail(true);
   if (form === "provider") savedProvider(true);
+  if (form === "shell") savedShell();
   if (form === "password" || form === "email") savedPerson();
   render();
 }
@@ -777,6 +782,7 @@ function draw(): void {
   renderPhoneSetting(state);
   renderPhoneCreation(state);
   renderRecovery(state);
+  renderPondPlace(state, post);
   if (view.kind === "settings") renderSettings(state, view.tab);
   else renderChat(state, app);
   renderStatusbar(state, app, health);

@@ -192,6 +192,33 @@
             <p id="recovery-hint" class="hint"></p>
             <button id="new-recovery-code" class="secondary" type="button" data-icon="key">Make a recovery code</button>
           </section>
+          <section id="pond" hidden>
+            <h2>This Pond</h2>
+            <ul id="pond-checks" class="checks"></ul>
+            <p id="pond-quiet" class="hint" hidden>The Pond has not said how it is doing for a while</p>
+            <div class="pairing-buttons">
+              <button id="pond-update" class="secondary" type="button" data-icon="download">Update now</button>
+              <button id="pond-restart" class="secondary" type="button" data-icon="refresh">Restart</button>
+              <button id="pond-shutdown" class="secondary" type="button" data-icon="stop">Shut down</button>
+            </div>
+          </section>
+          <section id="pond-shell" hidden>
+            <h2>Shell</h2>
+            <p class="hint">A root shell on this Pond for you over your tailnet with a key you give and nothing else gets in</p>
+            <form id="pond-shell-form" class="settings-form">
+              <label for="pond-shell-keys">Public keys</label>
+              <textarea id="pond-shell-keys" rows="3" required maxlength="8000" autocomplete="off" spellcheck="false" placeholder="ssh-ed25519 AAAA… you@laptop" aria-describedby="pond-shell-keys-hint"></textarea>
+              <p id="pond-shell-keys-hint" class="hint">One a line from the .pub file on your computer</p>
+              <div class="editor-actions">
+                <button id="pond-shell-on" class="primary" type="submit" data-icon="key">Turn on</button>
+              </div>
+            </form>
+            <div id="pond-shell-on-view" hidden>
+              <ul id="pond-shell-keys-list" class="model-list"></ul>
+              <p id="pond-shell-reach" class="hint"></p>
+              <button id="pond-shell-off" class="secondary" type="button" data-icon="close">Turn off</button>
+            </div>
+          </section>
           <section>
             <h2>Advanced</h2>
             <label class="check"><input id="developer" type="checkbox" aria-describedby="developer-hint"> Enable developer mode</label>
@@ -338,6 +365,16 @@
           <button id="export-before-remove" type="button" class="quiet-button" data-icon="download" hidden>Export data</button>
           <button value="keep" class="quiet-button" autofocus data-icon="close">Cancel</button>
           <button id="confirm-remove" value="remove" class="danger" data-icon="trash">Remove</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="power-dialog" aria-labelledby="power-title">
+      <form method="dialog">
+        <h2 id="power-title"></h2>
+        <p id="power-what"></p>
+        <div class="editor-actions">
+          <button value="keep" class="quiet-button" autofocus data-icon="close">Cancel</button>
+          <button id="confirm-power" value="go" class="danger"></button>
         </div>
       </form>
     </dialog>

@@ -9,9 +9,12 @@ import { mailAccountView, outgoing, readMailAccount, saveMailAccount, type MailA
 import type { Activity, FromUi, MailAbout, Progress, ToUi, Upload, Work } from "./messages.ts";
 import { makeDefault, modelViews, readModel, removeModel, saveModel } from "./model-settings.ts";
 import { phonePageUrl } from "./phone-creation.ts";
+import type { PondPorts } from "./pond-status.ts";
 import type { Models, ModelSetting } from "./settings.ts";
 
 const MAX_REQUEST = 2000;
+// Up to eight public keys, the longest of which, a 4096-bit RSA key, is about 750 characters.
+const MAX_KEYS_TEXT = 8000;
 // Far more than any app Mayfly writes, and a bound on what the page can make the extension build.
 const MAX_ROUTES = 200_000;
 const MAX_MESSAGE = 200;
@@ -55,6 +58,8 @@ export interface ControllerPorts {
   readonly place: "computer" | "pond";
   /** Shows a new recovery code to the owner's device that asked, and to no other. Only a Pond has one. */
   readonly showRecoveryCode?: (code: string) => Promise<unknown>;
+  /** What the Pond says of itself, and what the owner may ask of it. Only a Pond has one. */
+  readonly pond?: PondPorts;
 }
 
 // The work under way, one piece at a time, for the page to follow. The engine keeps changes to the state in order.
@@ -151,6 +156,16 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return offerPairing(session, request.owner === true);
     case "recovery-code":
       return newRecoveryCode(session);
+    case "pond":
+      return showPond(session);
+    case "pond-shell":
+      return askPond(session, (pond) => pond.shell(request.keys), "Shell on", "shell");
+    case "pond-shell-off":
+      return askPond(session, (pond) => pond.shell(null), "Shell off", "shell");
+    case "pond-update":
+      return askPond(session, (pond) => pond.update(), "Updating now");
+    case "pond-power":
+      return askPond(session, (pond) => pond.power(request.action), request.action === "restart" ? "Restarting" : "Shutting down");
     case "forget-phone": {
       // The engine stops the phone at once, and the state shown now ends its stream, though the save may wait behind other work.
       const forgetting = session.engine.forgetPhone(request.id);
@@ -503,6 +518,22 @@ async function newRecoveryCode(session: Session): Promise<void> {
 
 // Adding, removing and sharing run apps again, so like other work they wait their turn.
 // Sign-in starts again with a provider added or removed, which work under way may be waiting on, as it does with people.
+/** Tells the page how the Pond is doing: what the Pond says of itself, or nothing on a computer. */
+async function showPond(session: Session): Promise<void> {
+  await session.post({ type: "pond", pond: (await session.pond?.status()) ?? null });
+}
+
+/** Asks the Pond for something only it can do, and tells the page what came of it. */
+async function askPond(session: Session, ask: (pond: PondPorts) => Promise<string | undefined>, done: string, form?: "shell"): Promise<void> {
+  if (session.pond === undefined) return void (await session.post({ type: "error", text: "Only a Pond has that" }));
+  const problem = await ask(session.pond);
+  if (problem !== undefined) return void (await session.post({ type: "error", text: problem }));
+  note(session, "info", done);
+  if (form !== undefined) await session.post({ type: "form-saved", form });
+  await session.post({ type: "notice", text: done });
+  await showPond(session);
+}
+
 async function addProvider(provider: NewProvider, session: Session): Promise<void> {
   if (session.working !== null) return void (await session.post({ type: "error", text: BUSY }));
   const added = await session.engine.addProvider(provider);
@@ -723,8 +754,15 @@ function readRequest(message: unknown): FromUi | undefined {
     case "start-stopped":
     case "updated":
     case "recovery-code":
+    case "pond":
+    case "pond-shell-off":
+    case "pond-update":
     case "stop":
       return { type };
+    case "pond-shell":
+      return typeof fields.keys === "string" && fields.keys.length <= MAX_KEYS_TEXT ? { type, keys: fields.keys } : undefined;
+    case "pond-power":
+      return fields.action === "restart" || fields.action === "shutdown" ? { type, action: fields.action } : undefined;
     case "forget-phone":
       return typeof id === "string" ? { type, id } : undefined;
     case "save":
