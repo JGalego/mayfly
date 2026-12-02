@@ -247,6 +247,19 @@ describe("the phone page's server", () => {
     assert.doesNotMatch(await heardWithin(heardByOther, 300), /open-url/);
   });
 
+  it("says whose request is being handled, and nobody's outside one", async () => {
+    const asked: (string | undefined)[] = [];
+    let server: PhoneServer | undefined;
+    const made = await serve({ handle: async () => void asked.push(server?.asking()) });
+    server = made.server;
+
+    await fetch(`${made.url}/messages`, { method: "POST", headers: { authorization: `Bearer ${OWNER}` }, body: JSON.stringify({ type: "pond" }) });
+    while (asked.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.deepEqual(asked, [OWNER]);
+    assert.equal(server.asking(), undefined);
+  });
+
   it("pairs an owner's device with the recovery code, and refuses a wrong one with nothing more", async () => {
     const { url, paired } = await serve();
 

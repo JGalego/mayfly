@@ -90,6 +90,26 @@ export function parseBackupInput(given: unknown): BackupInput | { readonly probl
   return { endpoint: address.origin, bucket: name, accessKey: keys[0] as string, secretKey: keys[1] as string, password: password as string };
 }
 
+/** Where a browser takes notifications, and the keys it reads them with, as its PushSubscription gives them. */
+export interface AlertSubscription {
+  readonly endpoint: string;
+  readonly p256dh: string;
+  readonly auth: string;
+}
+
+/** The key a page subscribes to the Pond's alerts with, and the SHA-256 of each address the Pond sends them to, in hex. */
+export interface AlertsView {
+  readonly key: string;
+  readonly on: readonly string[];
+}
+
+export interface AlertPorts {
+  view(): Promise<AlertsView>;
+  /** Sends alerts to the asking device from now on, beginning with one that says so, or says what stood in the way. */
+  on(subscription: AlertSubscription): Promise<string | undefined>;
+  off(endpoint: string): Promise<string | undefined>;
+}
+
 /** What the page may ask a Pond to do. Each answers with what stood in the way, or nothing when it is done. */
 export interface PondPorts {
   status(): Promise<PondView | null>;
@@ -100,6 +120,8 @@ export interface PondPorts {
   power(action: "restart" | "shutdown"): Promise<string | undefined>;
   /** Where the Pond's backups go, and backing up. */
   readonly backup: BackupPorts;
+  /** Notifications to the owner's devices when the Pond needs them. */
+  readonly alerts: AlertPorts;
 }
 
 /** The Pond writes its status every ten seconds. */

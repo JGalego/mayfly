@@ -1002,8 +1002,8 @@ describe("what the owner asks of their Pond", () => {
     await onPond.handle({ type: "pond" });
     await onComputer.handle({ type: "pond" });
 
-    assert.deepEqual(onPond.posted.at(-1), { type: "pond", pond: { checks: [{ name: "Mayfly", light: "ok", text: "answering" }], shell: { keys: [], running: false, command: null }, host: "pond.tail1a2b.ts.net", timezone: "UTC", stale: false }, backup: { configured: false, endpoint: null, bucket: null, running: false, last: null } });
-    assert.deepEqual(onComputer.posted.at(-1), { type: "pond", pond: null, backup: null });
+    assert.deepEqual(onPond.posted.at(-1), { type: "pond", pond: { checks: [{ name: "Mayfly", light: "ok", text: "answering" }], shell: { keys: [], running: false, command: null }, host: "pond.tail1a2b.ts.net", timezone: "UTC", stale: false }, backup: { configured: false, endpoint: null, bucket: null, running: false, last: null }, alerts: { key: "BKey", on: [] } });
+    assert.deepEqual(onComputer.posted.at(-1), { type: "pond", pond: null, backup: null, alerts: null });
   });
 
   it("turns the shell on with the keys given and off again, and says so", async () => {
@@ -1049,6 +1049,19 @@ describe("what the owner asks of their Pond", () => {
     assert.deepEqual(posted.filter((message) => message.type === "notice").map((message) => (message as { text: string }).text), ["Backed up", "Backed up", "Backups off"]);
     assert.equal(posted.filter((message) => message.type === "form-saved" && message.form === "backup").length, 2);
     assert.ok(!JSON.stringify(posted).includes("secret") && !JSON.stringify(posted).includes("a long backup password"));
+  });
+
+  it("turns alerts on for the browser that subscribed, and off again, and says so", async () => {
+    const { handle, posted, pondAsked } = setUp({ apps: [lunch], place: "pond" });
+    const subscription = { endpoint: "https://web.push.apple.com/abc", p256dh: "BPoint", auth: "secret" };
+
+    await handle({ type: "pond-alerts-on", subscription });
+    await handle({ type: "pond-alerts-off", endpoint: subscription.endpoint });
+    await handle({ type: "pond-alerts-on", subscription: { endpoint: subscription.endpoint, p256dh: 7 } });
+    await handle({ type: "pond-alerts-off" });
+
+    assert.deepEqual(pondAsked, ["alerts to https://web.push.apple.com/abc", "alerts off for https://web.push.apple.com/abc"]);
+    assert.deepEqual(posted.filter((message) => message.type === "notice").map((message) => (message as { text: string }).text), ["Alerts on", "Alerts off"]);
   });
 
   it("says what stood in the way of a backup, and keeps the form open", async () => {
@@ -1360,6 +1373,11 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     ...(place === "pond"
       ? {
           pond: {
+            alerts: {
+              view: async () => ({ key: "BKey", on: [] }),
+              on: async (subscription: { endpoint: string }) => (pondAsked.push(`alerts to ${subscription.endpoint}`), pondProblem),
+              off: async (endpoint: string) => (pondAsked.push(`alerts off for ${endpoint}`), pondProblem),
+            },
             status: async () => ({ checks: [{ name: "Mayfly", light: "ok" as const, text: "answering" }], shell: { keys: [], running: false, command: null }, host: "pond.tail1a2b.ts.net", timezone: "UTC", stale: false }),
             shell: async (keys: string | null) => (pondAsked.push(keys === null ? "shell off" : `shell on ${keys}`), pondProblem),
             update: async () => (pondAsked.push("update"), pondProblem),

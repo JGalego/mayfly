@@ -5,7 +5,7 @@ import type { Step } from "../../engine/step.ts";
 import type { Usage } from "../../engine/usage.ts";
 import type { Examination } from "./doctor.ts";
 import type { MailAccountView } from "./mail-account.ts";
-import type { BackupInput, BackupView, PondView } from "./pond-status.ts";
+import type { AlertsView, AlertSubscription, BackupInput, BackupView, PondView } from "./pond-status.ts";
 import type { ModelSetting } from "./settings.ts";
 
 /** A model as the page shows it: its settings, its name, and whether its key is saved. Never the key. */
@@ -92,6 +92,9 @@ export type FromUi =
   /** Brings the latest backup in the storage given onto a Pond with no apps. */
   | { readonly type: "pond-backup-restore"; readonly settings: BackupInput }
   | { readonly type: "pond-backup-off" }
+  /** Sends the Pond's alerts to this browser, or to the address given no longer. */
+  | { readonly type: "pond-alerts-on"; readonly subscription: AlertSubscription }
+  | { readonly type: "pond-alerts-off"; readonly endpoint: string }
   | { readonly type: "developer"; readonly on: boolean }
   | { readonly type: "health" }
   | { readonly type: "ledger" }
@@ -191,7 +194,7 @@ export type ToUi =
   /** A form's save went through, so the page can close it: until then it keeps what was typed. */
   | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" | "provider" | "shell" | "backup" }
   /** How the Pond is doing, or null when this Mayfly runs on a computer, or the Pond has not said. */
-  | { readonly type: "pond"; readonly pond: PondView | null; readonly backup: BackupView | null }
+  | { readonly type: "pond"; readonly pond: PondView | null; readonly backup: BackupView | null; readonly alerts: AlertsView | null }
   /** The phone page's link with a pairing code, for the computer to show as a QR code until it expires. */
   | { readonly type: "pairing"; readonly url: string; readonly expires: number }
   /** Asks the owner whether to email someone about what just changed for them. */

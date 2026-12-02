@@ -174,6 +174,10 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return restorePond(request.settings, session);
     case "pond-backup-off":
       return askPond(session, (pond) => pond.backup.remove(), "Backups off", "backup");
+    case "pond-alerts-on":
+      return askPond(session, (pond) => pond.alerts.on(request.subscription), "Alerts on");
+    case "pond-alerts-off":
+      return askPond(session, (pond) => pond.alerts.off(request.endpoint), "Alerts off");
     case "forget-phone": {
       // The engine stops the phone at once, and the state shown now ends its stream, though the save may wait behind other work.
       const forgetting = session.engine.forgetPhone(request.id);
@@ -528,7 +532,7 @@ async function newRecoveryCode(session: Session): Promise<void> {
 // Sign-in starts again with a provider added or removed, which work under way may be waiting on, as it does with people.
 /** Tells the page how the Pond is doing: what the Pond says of itself, or nothing on a computer. */
 async function showPond(session: Session): Promise<void> {
-  await session.post({ type: "pond", pond: (await session.pond?.status()) ?? null, backup: (await session.pond?.backup.status()) ?? null });
+  await session.post({ type: "pond", pond: (await session.pond?.status()) ?? null, backup: (await session.pond?.backup.status()) ?? null, alerts: (await session.pond?.alerts.view()) ?? null });
 }
 
 /** Asks the Pond for something only it can do, and tells the page what came of it. */
@@ -788,6 +792,15 @@ function readRequest(message: unknown): FromUi | undefined {
       const [endpoint, bucket, accessKey, secretKey, password] = parts as [string, string, string, string, string];
       return { type, settings: { endpoint, bucket, accessKey, secretKey, password } };
     }
+    case "pond-alerts-on": {
+      const subscription = fields.subscription as Record<string, unknown> | null | undefined;
+      const parts = ["endpoint", "p256dh", "auth"].map((key) => subscription?.[key]);
+      if (!parts.every((part): part is string => typeof part === "string" && part.length <= MAX_REQUEST)) return undefined;
+      const [endpoint, p256dh, auth] = parts as [string, string, string];
+      return { type, subscription: { endpoint, p256dh, auth } };
+    }
+    case "pond-alerts-off":
+      return typeof fields.endpoint === "string" && fields.endpoint.length <= MAX_REQUEST ? { type, endpoint: fields.endpoint } : undefined;
     case "forget-phone":
       return typeof id === "string" ? { type, id } : undefined;
     case "save":

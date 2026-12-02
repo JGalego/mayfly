@@ -30,7 +30,7 @@ const pond = await build({
 });
 
 const page = { bundle: true, platform: "browser", format: "iife", target: "es2022", metafile: true } as const;
-const owner = await build({ ...page, entryPoints: { owner: `${shared}owner/owner.ts` }, outdir: `${media}owner` });
+const owner = await build({ ...page, entryPoints: { owner: `${shared}owner/owner.ts`, sw: `${shared}owner/sw.ts` }, outdir: `${media}owner` });
 
 for (const folder of [media, `${media}owner/`]) {
   await mkdir(folder, { recursive: true });

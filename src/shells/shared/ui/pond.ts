@@ -2,6 +2,7 @@
 // shell, which they turn on with a public key and off again. Only a Pond has any of it.
 import type { FromUi, ToUi } from "../messages.ts";
 import type { BackupView, PondLight, PondView } from "../pond-status.ts";
+import { alertsFailed, receiveAlerts, setUpAlerts, startAlerts } from "./alerts.ts";
 import { nameChip, withChips } from "./chips.ts";
 import { findingMark } from "./doctor-view.ts";
 import { h } from "./dom.ts";
@@ -34,6 +35,7 @@ let wanted: { readonly on: boolean; readonly at: number } | undefined;
 let placed = false;
 
 export function setUpPond(post: Post): void {
+  setUpAlerts(post);
   const keys = element<HTMLTextAreaElement>("pond-shell-keys");
   element("pond-shell-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -74,9 +76,13 @@ export function renderPondPlace({ place, apps }: State, post: Post): void {
   empty = apps.length === 0;
   const onAPond = place === "pond";
   element("pond").hidden = !onAPond;
+  element("pond-alerts").hidden = !onAPond;
   element("pond-shell").hidden = !onAPond;
   element("pond-backups").hidden = !onAPond;
-  if (onAPond && !placed) post({ type: "pond" });
+  if (onAPond && !placed) {
+    post({ type: "pond" });
+    startAlerts();
+  }
   placed = onAPond;
   if (onAPond) renderBackups();
 }
@@ -88,6 +94,7 @@ export function receivePond(message: Extract<ToUi, { type: "pond" }>): void {
   backing = false;
   // A restore takes longer than the Pond's next report, which says whether it still runs.
   restoring &&= message.backup?.running === true;
+  receiveAlerts(message.alerts);
   renderPond();
 }
 
@@ -101,6 +108,7 @@ export function pondFailed(): void {
   wanted = undefined;
   backing = false;
   restoring = false;
+  alertsFailed();
   renderPond();
 }
 

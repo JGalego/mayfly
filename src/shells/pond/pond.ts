@@ -9,6 +9,7 @@ import { podmanData } from "../../adapters/podman/podman-data.ts";
 import { imageExists, podmanDeployer, podmanObserver, versions } from "../../adapters/podman/podman.ts";
 import { send, verify } from "../../adapters/smtp/smtp.ts";
 import { tailscaleNetwork } from "../../adapters/tailscale/tailscale.ts";
+import { sendPush } from "../../adapters/web-push/web-push.ts";
 import { createEngine, phoneNotReady, type Engine } from "../../engine/engine.ts";
 import type { PhoneNetwork } from "../../engine/ports.ts";
 import { createController, type ControllerPorts } from "../shared/controller.ts";
@@ -19,17 +20,21 @@ import { configuredModel, probe } from "../shared/model-provider.ts";
 import { openPages } from "../shared/pages.ts";
 import { phoneCreation, phonePageUrl } from "../shared/phone-creation.ts";
 import { pageFiles, startPhoneServer, type PhoneServer } from "../shared/phone-server.ts";
-import type { BackupPorts } from "../shared/pond-status.ts";
+import type { PondPorts } from "../shared/pond-status.ts";
 import { RUNTIME_IMAGE } from "../shared/runtime-image.ts";
 import { FIRST_MODELS, modelFor, type Models } from "../shared/settings.ts";
+import { pondAlerts, type Alerts } from "./alerts.ts";
 import { startControl } from "./control.ts";
 import { pondBackups } from "./backup.ts";
 import { pondHelper } from "./helper.ts";
+import { appTroubles, pondTroubles } from "./troubles.ts";
 import { controlSocket, dataFolder } from "./paths.ts";
 import { secretsFile, type SecretsFile } from "./secrets.ts";
 
 // How often Mayfly looks whether Tailscale is ready to serve the owner's page, until it does.
 const NETWORK_MS = 15_000;
+// How often Mayfly looks for something to tell the owner's devices, once one has turned alerts on.
+const ALERTS_MS = 60_000;
 // A Pond keeps these on: its page is the owner's only way in, and its apps run whether anyone is looking.
 const KEPT_ON: ReadonlySet<FromUi["type"]> = new Set(["phone", "phone-creation", "autostart"]);
 // The page at the Pond's address is the owner's, so every device that opens it is the owner's.
@@ -74,6 +79,18 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
   });
   const pages = openPages();
   let server: PhoneServer | undefined;
+  const alerts = await pondAlerts({
+    file: join(data, "push.json"),
+    sources: { pond: () => pondTroubles(pond.status), apps: () => appTroubles(engine) },
+    asker: async () => {
+      const token = server?.asking();
+      return token === undefined ? undefined : (await engine.pairedPhone(token))?.id;
+    },
+    phones: async () => (await engine.phones()).map((phone) => phone.id),
+    send: (to, words, keys) => sendPush(to, words, keys, { fetch, now: Date.now }),
+  });
+  // The owner's shell, updating now and the power: what the Pond's root helper does when asked, and the Pond's status.
+  const pond = pondHelper({ backup: backups, alerts });
   const page = phoneCreation({
     startServer: async (candidates) => {
       server = await startPhoneServer(
@@ -94,7 +111,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
     },
     network: { serve: (port, to) => engine.openDoor(port, to), stop: (port) => engine.closeDoor(port) },
   });
-  const controller = createController(await controllerPorts({ engine, secrets, settings, phoneNetwork, page, backups, tell: () => server }, pages.post, folder));
+  const controller = createController(await controllerPorts({ engine, secrets, settings, phoneNetwork, page, pond, tell: () => server }, pages.post, folder));
   // Every device is the owner's: who asked only decides whether a new app opens in Mayfly's tab, which a Pond hasn't.
   const handle = (message: unknown): Promise<void> => {
     const { type, owner } = (message ?? {}) as { type?: unknown; owner?: unknown };
@@ -125,8 +142,10 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
   await engine.clearLeftovers().catch(() => undefined);
   await runAgainIfUpdated(join(data, "apps-ran-with.json"), version, controller);
   await controller({ type: "start-stopped" });
+  const watch = keepWatch(alerts);
   return {
     async stop() {
+      watch.stop();
       online.stop();
       await control.close();
       await page.close();
@@ -164,6 +183,11 @@ function keepOnline(engine: Engine, network: PhoneNetwork, page: { start(): Prom
   return { now, stop: () => clearInterval(timer) };
 }
 
+function keepWatch(alerts: Alerts): { stop(): void } {
+  const timer = setInterval(() => void alerts.check().catch((error: unknown) => console.error("Couldn't look for alerts", error)), ALERTS_MS);
+  return { stop: () => clearInterval(timer) };
+}
+
 async function turnOn(engine: Engine, network: PhoneNetwork): Promise<string | { readonly problem: string }> {
   const status = await network.status();
   if (status.state !== "ready") return { problem: phoneNotReady(status) };
@@ -182,13 +206,13 @@ interface Services {
   readonly secrets: SecretsFile;
   readonly settings: SettingsFile;
   readonly phoneNetwork: PhoneNetwork;
-  readonly backups: BackupPorts;
+  readonly pond: PondPorts;
   readonly page: { start(): Promise<void> };
   /** The page's server, which tells the device that asked what's for it alone. */
   readonly tell: () => PhoneServer | undefined;
 }
 
-async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, backups, tell }: Services, post: ControllerPorts["post"], folder: string): Promise<ControllerPorts> {
+async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, pond, tell }: Services, post: ControllerPorts["post"], folder: string): Promise<ControllerPorts> {
   const icon = await readFile(join(folder, "icon.png"));
   return {
     engine,
@@ -228,8 +252,7 @@ async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, 
     mail: { ...secrets.mail, verify, send: (account, message) => send(account, { ...message, images: [{ ...LOGO, content: icon }] }) },
     place: "pond",
     showRecoveryCode: async (code) => tell()?.tell({ type: "recovery-code", code }),
-    // The owner's shell, updating now and the power: what the Pond's root helper does when asked, and the Pond's status.
-    pond: pondHelper(backups),
+    pond,
   };
 }
 

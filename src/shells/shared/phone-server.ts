@@ -85,6 +85,8 @@ export interface PhoneServer {
   readonly port: number;
   /** Tells the device whose request is being handled something for it alone. Says whether there was one to tell. */
   tell(message: ForAsker): boolean;
+  /** The token of the device whose request is being handled, or undefined outside one. */
+  asking(): string | undefined;
   close(): Promise<void>;
 }
 
@@ -109,6 +111,7 @@ export async function startPhoneServer(ports: PhoneServerPorts, candidates: read
       for (const response of streams.get(asker.token) ?? []) if (!response.writableEnded) response.write(`${JSON.stringify(message)}\n`);
       return true;
     },
+    asking: () => asking.getStore()?.token,
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve());

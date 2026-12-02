@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BackupPorts } from "../shared/pond-status.ts";
+import type { AlertPorts, BackupPorts } from "../shared/pond-status.ts";
 import { helperFolders, pondHelper as helper } from "./helper.ts";
 
 const QUICK = { timeoutMs: 600, everyMs: 10 };
 const NO_BACKUPS: BackupPorts = { status: async () => ({ configured: false, endpoint: null, bucket: null, running: false, last: null }), save: async () => undefined, now: async () => undefined, remove: async () => undefined, restore: async () => undefined };
-const pondHelper = (folders: ReturnType<typeof helperFolders>, patience = QUICK) => helper(NO_BACKUPS, folders, patience);
+const NO_ALERTS: AlertPorts = { view: async () => ({ key: "", on: [] }), on: async () => undefined, off: async () => undefined };
+const pondHelper = (folders: ReturnType<typeof helperFolders>, patience = QUICK) => helper({ backup: NO_BACKUPS, alerts: NO_ALERTS }, folders, patience);
 let root: string;
 let folders: ReturnType<typeof helperFolders>;
 
