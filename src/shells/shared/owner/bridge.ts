@@ -2,7 +2,7 @@
 // private network, and what Mayfly says comes back as the messages Podman Desktop would deliver.
 import type { ForAsker, FromUi, ToUi } from "../messages.ts";
 import { isPaired, openLink, pair, type Link, type LinkPorts, type LinkStatus } from "../phone/link.ts";
-import { fillsClipboard, mayOpen, opening } from "./asks.ts";
+import { fillsClipboard, mayOpen, opening, pairingCode } from "./asks.ts";
 
 const PAIRING = /^#pair=([\w-]+)$/;
 // Long enough for Mayfly to answer, short enough that a copy that never comes doesn't linger.
@@ -111,12 +111,15 @@ function unpaired(why?: string): void {
 
 async function recover(): Promise<void> {
   const field = document.getElementById("recovery-code") as HTMLInputElement | null;
+  const typed = field?.value ?? "";
+  // A pairing link works here too, for a page that opening the link can't reach, as one on an iPhone's Home Screen.
+  const code = pairingCode(typed);
   try {
-    await pair(field?.value ?? "", ports, "/recover");
+    await (code === undefined ? pair(typed, ports, "/recover") : pair(code, ports));
   } catch {
-    return unpaired("That recovery code doesn't work");
+    return unpaired(code === undefined ? "That recovery code doesn't work" : "That link has expired so send a new one");
   }
-  // Spent now, so the owner gets a new one.
+  // A recovery code is spent now, so the owner gets a new one, and a Pond with none shows its first.
   justPaired = true;
   document.getElementById("unpaired")?.toggleAttribute("hidden", true);
   listen();

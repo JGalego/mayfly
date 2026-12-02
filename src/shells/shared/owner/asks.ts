@@ -9,6 +9,11 @@ export function opening(message: FromUi): Opening | undefined {
   return undefined;
 }
 
+/** The pairing code in a link pasted from another device, or undefined for what is no such link. */
+export function pairingCode(text: string): string | undefined {
+  return /^https:\/\/\S+#pair=([\w-]+)$/.exec(text.trim())?.[1];
+}
+
 /** Whether Mayfly answers this with text for the clipboard, which the browser takes only while the tap lasts, so it's armed first. */
 export function fillsClipboard(message: FromUi): boolean {
   return message.type === "copy" || (message.type === "new-password" && message.email === undefined && message.password === undefined);
