@@ -991,8 +991,8 @@ describe("what the owner asks of their Pond", () => {
     await onPond.handle({ type: "pond" });
     await onComputer.handle({ type: "pond" });
 
-    assert.deepEqual(onPond.posted.at(-1), { type: "pond", pond: { checks: [{ name: "Mayfly", light: "ok", text: "answering" }], shell: { keys: [], running: false, command: null }, host: "pond.tail1a2b.ts.net", timezone: "UTC", stale: false } });
-    assert.deepEqual(onComputer.posted.at(-1), { type: "pond", pond: null });
+    assert.deepEqual(onPond.posted.at(-1), { type: "pond", pond: { checks: [{ name: "Mayfly", light: "ok", text: "answering" }], shell: { keys: [], running: false, command: null }, host: "pond.tail1a2b.ts.net", timezone: "UTC", stale: false }, backup: { configured: false, endpoint: null, bucket: null, running: false, last: null } });
+    assert.deepEqual(onComputer.posted.at(-1), { type: "pond", pond: null, backup: null });
   });
 
   it("turns the shell on with the keys given and off again, and says so", async () => {
@@ -1026,19 +1026,42 @@ describe("what the owner asks of their Pond", () => {
     assert.ok(!posted.some((message) => message.type === "form-saved" || message.type === "notice"));
   });
 
+  it("sets the backups up with what the owner typed and says when they are backed up, backs up now, and stops", async () => {
+    const { handle, posted, pondAsked } = setUp({ apps: [lunch], place: "pond" });
+    const settings = { endpoint: "https://s3.example.com", bucket: "my-pond", accessKey: "AKIA", secretKey: "secret", password: "a long backup password" };
+
+    await handle({ type: "pond-backup", settings });
+    await handle({ type: "pond-backup-now" });
+    await handle({ type: "pond-backup-off" });
+
+    assert.deepEqual(pondAsked, ["backup to my-pond", "backup now", "backups off"]);
+    assert.deepEqual(posted.filter((message) => message.type === "notice").map((message) => (message as { text: string }).text), ["Backed up", "Backed up", "Backups off"]);
+    assert.equal(posted.filter((message) => message.type === "form-saved" && message.form === "backup").length, 2);
+    assert.ok(!JSON.stringify(posted).includes("secret") && !JSON.stringify(posted).includes("a long backup password"));
+  });
+
+  it("says what stood in the way of a backup, and keeps the form open", async () => {
+    const { handle, posted } = setUp({ apps: [lunch], place: "pond", pondProblem: "The backup did not finish" });
+
+    await handle({ type: "pond-backup", settings: { endpoint: "https://s3.example.com", bucket: "my-pond", accessKey: "a", secretKey: "b", password: "a long backup password" } });
+
+    assert.deepEqual(posted.at(-1), { type: "error", text: "The backup did not finish" });
+    assert.ok(!posted.some((message) => message.type === "form-saved"));
+  });
+
   it("is only for a Pond", async () => {
     const { handle, posted, pondAsked } = setUp({ apps: [lunch] });
 
-    for (const message of [{ type: "pond-shell", keys: "k" }, { type: "pond-shell-off" }, { type: "pond-update" }, { type: "pond-power", action: "restart" }] as const) await handle(message);
+    for (const message of [{ type: "pond-shell", keys: "k" }, { type: "pond-shell-off" }, { type: "pond-update" }, { type: "pond-power", action: "restart" }, { type: "pond-backup-now" }, { type: "pond-backup-off" }] as const) await handle(message);
 
     assert.deepEqual(pondAsked, []);
-    assert.equal(posted.filter((message) => message.type === "error" && message.text === "Only a Pond has that").length, 4);
+    assert.equal(posted.filter((message) => message.type === "error" && message.text === "Only a Pond has that").length, 6);
   });
 
   it("takes only requests of the right shape, and not a power that isn't one", async () => {
     const { handle, pondAsked } = setUp({ apps: [lunch], place: "pond" });
 
-    for (const message of [{ type: "pond-shell", keys: 7 }, { type: "pond-shell", keys: "k".repeat(8001) }, { type: "pond-shell" }, { type: "pond-power", action: "reboot" }, { type: "pond-power" }]) await handle(message);
+    for (const message of [{ type: "pond-shell", keys: 7 }, { type: "pond-shell", keys: "k".repeat(8001) }, { type: "pond-shell" }, { type: "pond-power", action: "reboot" }, { type: "pond-power" }, { type: "pond-backup" }, { type: "pond-backup", settings: { endpoint: "https://s3.example.com", bucket: 7, accessKey: "a", secretKey: "b", password: "c" } }, { type: "pond-backup", settings: { endpoint: "x".repeat(2001), bucket: "b", accessKey: "a", secretKey: "b", password: "c" } }]) await handle(message);
 
     assert.deepEqual(pondAsked, []);
   });
@@ -1329,6 +1352,12 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
             shell: async (keys: string | null) => (pondAsked.push(keys === null ? "shell off" : `shell on ${keys}`), pondProblem),
             update: async () => (pondAsked.push("update"), pondProblem),
             power: async (action: "restart" | "shutdown") => (pondAsked.push(action), pondProblem),
+            backup: {
+              status: async () => ({ configured: false, endpoint: null, bucket: null, running: false, last: null }),
+              save: async (settings: { bucket: string }) => (pondAsked.push(`backup to ${settings.bucket}`), pondProblem),
+              now: async () => (pondAsked.push("backup now"), pondProblem),
+              remove: async () => (pondAsked.push("backups off"), pondProblem),
+            },
           },
         }
       : {}),

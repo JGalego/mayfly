@@ -219,6 +219,34 @@
               <button id="pond-shell-off" class="secondary" type="button" data-icon="close">Turn off</button>
             </div>
           </section>
+          <section id="pond-backups" hidden>
+            <h2>Backups</h2>
+            <p class="hint">A copy of your apps and settings every night to storage you pick and locked with a password only you know</p>
+            <p id="backup-state" class="hint"></p>
+            <form id="backup-form" class="settings-form">
+              <label for="backup-endpoint">Storage address</label>
+              <input id="backup-endpoint" type="url" required autocomplete="off" spellcheck="false" placeholder="https://s3.us-west-004.backblazeb2.com">
+              <label for="backup-bucket">Bucket</label>
+              <input id="backup-bucket" type="text" required maxlength="63" autocomplete="off" spellcheck="false">
+              <label for="backup-access-key">Access key</label>
+              <input id="backup-access-key" type="text" required autocomplete="off" spellcheck="false">
+              <label for="backup-secret-key">Secret key</label>
+              <input id="backup-secret-key" type="password" required autocomplete="off" aria-describedby="backup-secret-hint">
+              <p id="backup-secret-hint" class="hint">Kept on this Pond and sent only to the storage</p>
+              <label for="backup-password">Password for the backups</label>
+              <input id="backup-password" type="password" required minlength="12" autocomplete="off" aria-describedby="backup-password-hint">
+              <p id="backup-password-hint" class="hint">Keep it with your recovery code since nobody can read the backups without it</p>
+              <div class="editor-actions">
+                <button id="save-backup" class="primary" type="submit" data-icon="check">Save and back up</button>
+              </div>
+            </form>
+            <div id="backup-on" hidden>
+              <div class="pairing-buttons">
+                <button id="backup-now" class="secondary" type="button" data-icon="download">Back up now</button>
+                <button id="backup-off" class="secondary destructive" type="button" data-icon="trash">Stop backing up</button>
+              </div>
+            </div>
+          </section>
           <section>
             <h2>Advanced</h2>
             <label class="check"><input id="developer" type="checkbox" aria-describedby="developer-hint"> Enable developer mode</label>

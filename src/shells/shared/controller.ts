@@ -166,6 +166,12 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return askPond(session, (pond) => pond.update(), "Updating now");
     case "pond-power":
       return askPond(session, (pond) => pond.power(request.action), request.action === "restart" ? "Restarting" : "Shutting down");
+    case "pond-backup":
+      return askPond(session, (pond) => pond.backup.save(request.settings), "Backed up", "backup");
+    case "pond-backup-now":
+      return askPond(session, (pond) => pond.backup.now(), "Backed up");
+    case "pond-backup-off":
+      return askPond(session, (pond) => pond.backup.remove(), "Backups off", "backup");
     case "forget-phone": {
       // The engine stops the phone at once, and the state shown now ends its stream, though the save may wait behind other work.
       const forgetting = session.engine.forgetPhone(request.id);
@@ -520,11 +526,11 @@ async function newRecoveryCode(session: Session): Promise<void> {
 // Sign-in starts again with a provider added or removed, which work under way may be waiting on, as it does with people.
 /** Tells the page how the Pond is doing: what the Pond says of itself, or nothing on a computer. */
 async function showPond(session: Session): Promise<void> {
-  await session.post({ type: "pond", pond: (await session.pond?.status()) ?? null });
+  await session.post({ type: "pond", pond: (await session.pond?.status()) ?? null, backup: (await session.pond?.backup.status()) ?? null });
 }
 
 /** Asks the Pond for something only it can do, and tells the page what came of it. */
-async function askPond(session: Session, ask: (pond: PondPorts) => Promise<string | undefined>, done: string, form?: "shell"): Promise<void> {
+async function askPond(session: Session, ask: (pond: PondPorts) => Promise<string | undefined>, done: string, form?: "shell" | "backup"): Promise<void> {
   if (session.pond === undefined) return void (await session.post({ type: "error", text: "Only a Pond has that" }));
   const problem = await ask(session.pond);
   if (problem !== undefined) return void (await session.post({ type: "error", text: problem }));
@@ -757,12 +763,21 @@ function readRequest(message: unknown): FromUi | undefined {
     case "pond":
     case "pond-shell-off":
     case "pond-update":
+    case "pond-backup-now":
+    case "pond-backup-off":
     case "stop":
       return { type };
     case "pond-shell":
       return typeof fields.keys === "string" && fields.keys.length <= MAX_KEYS_TEXT ? { type, keys: fields.keys } : undefined;
     case "pond-power":
       return fields.action === "restart" || fields.action === "shutdown" ? { type, action: fields.action } : undefined;
+    case "pond-backup": {
+      const settings = fields.settings as Record<string, unknown> | null | undefined;
+      const parts = ["endpoint", "bucket", "accessKey", "secretKey", "password"].map((key) => settings?.[key]);
+      if (!parts.every((part): part is string => typeof part === "string" && part.length <= MAX_REQUEST)) return undefined;
+      const [endpoint, bucket, accessKey, secretKey, password] = parts as [string, string, string, string, string];
+      return { type, settings: { endpoint, bucket, accessKey, secretKey, password } };
+    }
     case "forget-phone":
       return typeof id === "string" ? { type, id } : undefined;
     case "save":

@@ -15,6 +15,7 @@ const PORTS: ControlPorts = {
   recoveryWorks: async (code) => code === "RECOV-ERYCO",
   ownerPaired: async () => false,
   saveState: async () => undefined,
+  backUp: async () => undefined,
 };
 
 async function start(ports: Partial<ControlPorts> = {}) {
@@ -43,6 +44,11 @@ describe("Mayfly's control socket on a Pond", () => {
     assert.deepEqual(await ask(socket, "POST", "/save-state"), { status: 200, body: { saved: true } });
     assert.equal(kept, 1);
     assert.equal((await ask(await start({ saveState: async () => Promise.reject(new Error("disk full")) }), "POST", "/save-state")).status, 500);
+  });
+
+  it("backs the Pond up when the night's timer asks, and says what stood in the way", async () => {
+    assert.deepEqual(await ask(await start(), "POST", "/backup"), { status: 200, body: { backedUp: true } });
+    assert.deepEqual(await ask(await start({ backUp: async () => "Set up backups first" }), "POST", "/backup"), { status: 409, body: { problem: "Set up backups first" } });
   });
 
   it("says whether Mayfly is well, for the health check", async () => {

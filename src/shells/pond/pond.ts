@@ -19,9 +19,11 @@ import { configuredModel, probe } from "../shared/model-provider.ts";
 import { openPages } from "../shared/pages.ts";
 import { phoneCreation, phonePageUrl } from "../shared/phone-creation.ts";
 import { pageFiles, startPhoneServer, type PhoneServer } from "../shared/phone-server.ts";
+import type { BackupPorts } from "../shared/pond-status.ts";
 import { RUNTIME_IMAGE } from "../shared/runtime-image.ts";
 import { FIRST_MODELS, modelFor, type Models } from "../shared/settings.ts";
 import { startControl } from "./control.ts";
+import { pondBackups } from "./backup.ts";
 import { pondHelper } from "./helper.ts";
 import { controlSocket, dataFolder } from "./paths.ts";
 import { secretsFile, type SecretsFile } from "./secrets.ts";
@@ -58,6 +60,9 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
     files: fileStore(join(data, "files")),
     phoneNetwork,
   });
+  // Every night before the update, the Pond's timer asks for one, and the owner can ask for one: of Mayfly's own files, and of what
+  // each app keeps.
+  const backups = pondBackups({ sources: { data, apps: () => engine.list(), records: (app) => engine.exportData(app) }, secrets: secrets.backup });
   const pages = openPages();
   let server: PhoneServer | undefined;
   const page = phoneCreation({
@@ -80,7 +85,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
     },
     network: { serve: (port, to) => engine.openDoor(port, to), stop: (port) => engine.closeDoor(port) },
   });
-  const controller = createController(await controllerPorts({ engine, secrets, settings, phoneNetwork, page, tell: () => server }, pages.post, folder));
+  const controller = createController(await controllerPorts({ engine, secrets, settings, phoneNetwork, page, backups, tell: () => server }, pages.post, folder));
   // Every device is the owner's: who asked only decides whether a new app opens in Mayfly's tab, which a Pond hasn't.
   const handle = (message: unknown): Promise<void> => {
     const { type, owner } = (message ?? {}) as { type?: unknown; owner?: unknown };
@@ -105,6 +110,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
     recoveryWorks: (code) => engine.recoveryWorks(code),
     ownerPaired: async () => (await engine.phones()).some((device) => device.owner === true),
     saveState: () => store.keepCopy(),
+    backUp: () => backups.now(),
   });
   await forgetPhonesForMakingApps(engine);
   await engine.clearLeftovers().catch(() => undefined);
@@ -167,12 +173,13 @@ interface Services {
   readonly secrets: SecretsFile;
   readonly settings: SettingsFile;
   readonly phoneNetwork: PhoneNetwork;
+  readonly backups: BackupPorts;
   readonly page: { start(): Promise<void> };
   /** The page's server, which tells the device that asked what's for it alone. */
   readonly tell: () => PhoneServer | undefined;
 }
 
-async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, tell }: Services, post: ControllerPorts["post"], folder: string): Promise<ControllerPorts> {
+async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, backups, tell }: Services, post: ControllerPorts["post"], folder: string): Promise<ControllerPorts> {
   const icon = await readFile(join(folder, "icon.png"));
   return {
     engine,
@@ -213,7 +220,7 @@ async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, 
     place: "pond",
     showRecoveryCode: async (code) => tell()?.tell({ type: "recovery-code", code }),
     // The owner's shell, updating now and the power: what the Pond's root helper does when asked, and the Pond's status.
-    pond: pondHelper(),
+    pond: pondHelper(backups),
   };
 }
 

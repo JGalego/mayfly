@@ -1,16 +1,20 @@
 import { readJson, writeJson } from "../../adapters/json-file/json-file.ts";
 import type { MailAccount } from "../shared/mail-account.ts";
+import type { BackupInput } from "../shared/pond-status.ts";
 import type { KeyStore } from "../shared/model-provider.ts";
 
 /** What only Mayfly may read: API keys, each under the endpoint it was given for, and the mail account. */
 interface Secrets {
   readonly keys: Readonly<Record<string, string>>;
   readonly mail?: MailAccount;
+  /** Where the backups go and what unlocks them. */
+  readonly backup?: BackupInput;
 }
 
 export interface SecretsFile {
   readonly keys: KeyStore;
   readonly mail: { account(): Promise<MailAccount | undefined>; save(account: MailAccount): Promise<void>; remove(): Promise<void> };
+  readonly backup: { get(): Promise<BackupInput | undefined>; save(settings: BackupInput): Promise<void>; remove(): Promise<void> };
 }
 
 /** The secrets in one file that only Mayfly's user can read, where a Pond has no secret storage but its disk. */
@@ -34,6 +38,11 @@ export function secretsFile(path: string): SecretsFile {
       account: async () => (await read()).mail,
       save: (account) => change((secrets) => ({ ...secrets, mail: account })),
       remove: () => change(({ mail: _gone, ...secrets }) => secrets),
+    },
+    backup: {
+      get: async () => (await read()).backup,
+      save: (settings) => change((secrets) => ({ ...secrets, backup: settings })),
+      remove: () => change(({ backup: _gone, ...secrets }) => secrets),
     },
   };
 }

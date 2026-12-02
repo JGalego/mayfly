@@ -5,7 +5,7 @@ import type { Step } from "../../engine/step.ts";
 import type { Usage } from "../../engine/usage.ts";
 import type { Examination } from "./doctor.ts";
 import type { MailAccountView } from "./mail-account.ts";
-import type { PondView } from "./pond-status.ts";
+import type { BackupInput, BackupView, PondView } from "./pond-status.ts";
 import type { ModelSetting } from "./settings.ts";
 
 /** A model as the page shows it: its settings, its name, and whether its key is saved. Never the key. */
@@ -86,6 +86,10 @@ export type FromUi =
   /** Updates the Pond now, in place of tonight. */
   | { readonly type: "pond-update" }
   | { readonly type: "pond-power"; readonly action: "restart" | "shutdown" }
+  /** Where the Pond's backups go and what unlocks them, tried with a backup at once. */
+  | { readonly type: "pond-backup"; readonly settings: BackupInput }
+  | { readonly type: "pond-backup-now" }
+  | { readonly type: "pond-backup-off" }
   | { readonly type: "developer"; readonly on: boolean }
   | { readonly type: "health" }
   | { readonly type: "ledger" }
@@ -183,9 +187,9 @@ export type ToUi =
   | { readonly type: "code"; readonly app: string; readonly version: string; readonly routes: string; readonly thinking: string }
   | { readonly type: "notice"; readonly text: string }
   /** A form's save went through, so the page can close it: until then it keeps what was typed. */
-  | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" | "provider" | "shell" }
+  | { readonly type: "form-saved"; readonly form: "model" | "mail" | "password" | "email" | "provider" | "shell" | "backup" }
   /** How the Pond is doing, or null when this Mayfly runs on a computer, or the Pond has not said. */
-  | { readonly type: "pond"; readonly pond: PondView | null }
+  | { readonly type: "pond"; readonly pond: PondView | null; readonly backup: BackupView | null }
   /** The phone page's link with a pairing code, for the computer to show as a QR code until it expires. */
   | { readonly type: "pairing"; readonly url: string; readonly expires: number }
   /** Asks the owner whether to email someone about what just changed for them. */

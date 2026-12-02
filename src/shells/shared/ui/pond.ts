@@ -1,7 +1,7 @@
 // What a Pond tells the owner of itself, and what they may ask of it: its lights, updating now, restarting and shutting down, and the
 // shell, which they turn on with a public key and off again. Only a Pond has any of it.
 import type { FromUi, ToUi } from "../messages.ts";
-import type { PondLight, PondView } from "../pond-status.ts";
+import type { BackupView, PondLight, PondView } from "../pond-status.ts";
 import { nameChip, withChips } from "./chips.ts";
 import { findingMark } from "./doctor-view.ts";
 import { h } from "./dom.ts";
@@ -22,6 +22,10 @@ const POWER: Readonly<Record<"restart" | "shutdown", { readonly title: string; r
 
 /** What the Pond last said, or null when it has said nothing, or undefined before it was asked. */
 let pond: PondView | null | undefined;
+/** How the backups are doing, as the Pond last said. */
+let backups: BackupView | null | undefined;
+/** Whether a backup the owner asked for is under way, until the Pond says it ended. */
+let backing = false;
 /** Whether the owner asked for the shell on or off, until the Pond's report agrees. */
 let wanted: { readonly on: boolean; readonly at: number } | undefined;
 let placed = false;
@@ -40,6 +44,18 @@ export function setUpPond(post: Post): void {
     renderPond();
   });
   element("pond-update").addEventListener("click", () => post({ type: "pond-update" }));
+  element("backup-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    backing = true;
+    post({ type: "pond-backup", settings: { endpoint: value("backup-endpoint"), bucket: value("backup-bucket"), accessKey: value("backup-access-key"), secretKey: value("backup-secret-key"), password: value("backup-password") } });
+    renderPond();
+  });
+  element("backup-now").addEventListener("click", () => {
+    backing = true;
+    post({ type: "pond-backup-now" });
+    renderPond();
+  });
+  element("backup-off").addEventListener("click", () => post({ type: "pond-backup-off" }));
   for (const action of ["restart", "shutdown"] as const) element(`pond-${action}`).addEventListener("click", () => askPower(action, post));
   window.setInterval(() => document.visibilityState === "visible" && !element("pond").hidden && post({ type: "pond" }), EVERY_MS);
 }
@@ -49,6 +65,7 @@ export function renderPondPlace({ place }: State, post: Post): void {
   const onAPond = place === "pond";
   element("pond").hidden = !onAPond;
   element("pond-shell").hidden = !onAPond;
+  element("pond-backups").hidden = !onAPond;
   if (onAPond && !placed) post({ type: "pond" });
   placed = onAPond;
 }
@@ -56,12 +73,26 @@ export function renderPondPlace({ place }: State, post: Post): void {
 /** The Pond answered how it is doing. */
 export function receivePond(message: Extract<ToUi, { type: "pond" }>): void {
   pond = message.pond;
+  backups = message.backup;
+  backing = false;
   renderPond();
 }
 
 /** The Pond took the shell's keys, or let them go: the form clears, since a public key needs no keeping from view. */
 export function savedShell(): void {
   element<HTMLTextAreaElement>("pond-shell-keys").value = "";
+}
+
+/** Something failed, which ends whatever the owner asked of the Pond: its buttons are theirs again. */
+export function pondFailed(): void {
+  wanted = undefined;
+  backing = false;
+  renderPond();
+}
+
+/** The Pond kept where the backups go, or forgot it: what was typed goes from the page, the keys above all. */
+export function savedBackup(): void {
+  for (const id of ["backup-endpoint", "backup-bucket", "backup-access-key", "backup-secret-key", "backup-password"]) element<HTMLInputElement>(id).value = "";
 }
 
 function renderPond(): void {
@@ -82,7 +113,24 @@ function renderPond(): void {
   turnOff.disabled = waiting && wanted?.on === false;
   turnOff.replaceChildren(icon("close"), waiting && wanted?.on === false ? "Turning off…" : "Turn off");
   element("pond-shell-keys-list").replaceChildren(...(shell?.keys ?? []).map((key) => h("li", "model-card", h("div", "model-facts", h("p", "quiet", key)))));
+  renderBackups();
   element("pond-shell-reach").replaceChildren(...(shell?.running !== true ? ["Waiting for the shell to start"] : shell.command === null ? ["Running"] : ["Connect with ", nameChip(shell.command)]));
+}
+
+function renderBackups(): void {
+  const on = backups?.configured === true;
+  element("backup-form").hidden = on;
+  element("backup-on").hidden = !on;
+  const save = element<HTMLButtonElement>("save-backup");
+  save.disabled = backing;
+  save.replaceChildren(icon("check"), backing ? "Backing up…" : "Save and back up");
+  const now = element<HTMLButtonElement>("backup-now");
+  now.disabled = backing || backups?.running === true;
+  now.replaceChildren(icon("download"), backing || backups?.running === true ? "Backing up…" : "Back up now");
+  const where = on && backups?.endpoint != null && backups.bucket != null ? ["To ", nameChip(backups.bucket), " at ", nameChip(backups.endpoint), " every night "] : [];
+  const last = backups?.last;
+  const how = last == null ? (on ? "and none yet" : "Not set up") : last.problem === null ? `and the last one was on ${new Date(last.at).toLocaleString()}` : `and the last one failed: ${last.problem}`;
+  element("backup-state").replaceChildren(...where, how);
 }
 
 /** Asks before going ahead, since what the Pond does next takes its apps away for a while. */
@@ -95,6 +143,10 @@ function askPower(action: "restart" | "shutdown", post: Post): void {
   dialog.returnValue = "";
   dialog.addEventListener("close", () => dialog.returnValue === "go" && post({ type: "pond-power", action }), { once: true });
   dialog.showModal();
+}
+
+function value(id: string): string {
+  return element<HTMLInputElement>(id).value;
 }
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {

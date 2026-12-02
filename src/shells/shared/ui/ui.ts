@@ -33,7 +33,7 @@ import { renderMail, savedMail, setUpMail } from "./mail.ts";
 import { renderProviders, savedProvider, setUpProviders } from "./providers.ts";
 import { qrCode } from "./qr.ts";
 import { renderPlace } from "./place.ts";
-import { receivePond, renderPondPlace, savedShell, setUpPond } from "./pond.ts";
+import { pondFailed, receivePond, renderPondPlace, savedBackup, savedShell, setUpPond } from "./pond.ts";
 import { renderRecovery, setUpRecovery, showRecoveryCode } from "./recovery.ts";
 import { onPhone } from "../../../core/phone.ts";
 import { phonePageUrl } from "../phone-creation.ts";
@@ -341,6 +341,7 @@ function receive(message: ToUi): void {
       savedModel(false);
       savedMail(false);
       savedProvider(false);
+      pondFailed();
       return showError(message.text, message.recorded === true);
   }
 }
@@ -352,6 +353,7 @@ function closeSaved(form: Extract<ToUi, { type: "form-saved" }>["form"]): void {
   if (form === "mail") savedMail(true);
   if (form === "provider") savedProvider(true);
   if (form === "shell") savedShell();
+  if (form === "backup") savedBackup();
   if (form === "password" || form === "email") savedPerson();
   render();
 }

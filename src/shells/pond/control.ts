@@ -14,6 +14,8 @@ export interface ControlPorts {
   ownerPaired(): Promise<boolean>;
   /** Keeps the state as it is, for the update that is about to switch the Pond to another image: see the state file. */
   saveState(): Promise<void>;
+  /** Backs the Pond up, as it does each night before the update: what stood in the way, if anything. */
+  backUp(): Promise<string | undefined>;
 }
 
 export interface Control {
@@ -41,6 +43,10 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
     return send(response, "problem" in pairing ? 409 : 200, pairing);
   }
   if (route === "GET /owner-paired") return send(response, 200, { paired: await ports.ownerPaired() });
+  if (route === "POST /backup") {
+    const problem = await ports.backUp();
+    return send(response, problem === undefined ? 200 : 409, problem === undefined ? { backedUp: true } : { problem });
+  }
   if (route === "POST /save-state") {
     await ports.saveState();
     return send(response, 200, { saved: true });

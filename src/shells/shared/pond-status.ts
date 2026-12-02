@@ -28,6 +28,66 @@ export interface PondView {
   readonly stale: boolean;
 }
 
+/** Where the Pond's backups go: a bucket on S3-compatible storage the owner picks, and what unlocks it. Never shown back. */
+export interface BackupInput {
+  readonly endpoint: string;
+  readonly bucket: string;
+  readonly accessKey: string;
+  readonly secretKey: string;
+  /** What restic encrypts the backups with. Without it nobody can read them, Mayfly included. */
+  readonly password: string;
+}
+
+/** How the backups are doing, as the page shows them: where they go, and how the last one ended. */
+export interface BackupView {
+  readonly configured: boolean;
+  readonly endpoint: string | null;
+  readonly bucket: string | null;
+  readonly running: boolean;
+  /** The last one that ended: when, and what went wrong, if anything. */
+  readonly last: { readonly at: number; readonly problem: string | null } | null;
+}
+
+export interface BackupPorts {
+  status(): Promise<BackupView>;
+  /** Keeps where to back up to, and what unlocks it, or what stands in the way. */
+  save(settings: BackupInput): Promise<string | undefined>;
+  /** Backs up now, and says what stood in the way, if anything. */
+  now(): Promise<string | undefined>;
+  /** Forgets where the backups go. What is already there stays. */
+  remove(): Promise<string | undefined>;
+}
+
+const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+const TOKEN = /^[\x21-\x7e]{1,200}$/;
+/** Long enough that it is a password, and short enough to type. */
+export const MIN_PASSWORD = 12;
+const MAX_PASSWORD = 200;
+
+/**
+ * What the owner typed, checked: an address of the storage, a bucket's name, the two keys, and a password for the backups. The
+ * address may be a computer at home, so `http` is taken as well as `https`, but nothing with a login or a path of its own.
+ */
+export function parseBackupInput(given: unknown): BackupInput | { readonly problem: string } {
+  const { endpoint, bucket, accessKey, secretKey, password } = (given ?? {}) as Record<string, unknown>;
+  if (![endpoint, bucket, accessKey, secretKey, password].every((part) => typeof part === "string")) return { problem: "Fill in every field" };
+  let address: URL;
+  try {
+    address = new URL((endpoint as string).trim());
+  } catch {
+    return { problem: "That is not an address" };
+  }
+  if ((address.protocol !== "https:" && address.protocol !== "http:") || address.username !== "" || address.password !== "" || (address.pathname !== "/" && address.pathname !== "") || address.search !== "" || address.hash !== "") {
+    return { problem: "Use the storage's address alone such as https://s3.example.com" };
+  }
+  const name = (bucket as string).trim();
+  if (!BUCKET.test(name)) return { problem: "That is not a bucket's name" };
+  const keys = [(accessKey as string).trim(), (secretKey as string).trim()];
+  if (!keys.every((key) => TOKEN.test(key))) return { problem: "A key has no spaces" };
+  if ((password as string).length < MIN_PASSWORD || (password as string).length > MAX_PASSWORD) return { problem: `Use a password of at least ${MIN_PASSWORD} characters` };
+  return { endpoint: address.origin, bucket: name, accessKey: keys[0] as string, secretKey: keys[1] as string, password: password as string };
+}
+
 /** What the page may ask a Pond to do. Each answers with what stood in the way, or nothing when it is done. */
 export interface PondPorts {
   status(): Promise<PondView | null>;
@@ -36,6 +96,8 @@ export interface PondPorts {
   /** Looks for the next image and switches to it now, unless it is one that failed here before. */
   update(): Promise<string | undefined>;
   power(action: "restart" | "shutdown"): Promise<string | undefined>;
+  /** Where the Pond's backups go, and backing up. */
+  readonly backup: BackupPorts;
 }
 
 /** The Pond writes its status every ten seconds. */

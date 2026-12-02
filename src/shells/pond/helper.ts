@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { pondView, type PondPorts } from "../shared/pond-status.ts";
+import { pondView, type BackupPorts, type PondPorts } from "../shared/pond-status.ts";
 
 /** Where the Pond's own software leaves its status and answers, and where Mayfly leaves what it asks of it. */
 export interface HelperFolders {
@@ -29,7 +29,7 @@ const NO_HELPER = "This Pond can't do that yet";
  * updating now, and the power. The helper takes only these, checks each, and says in a file what came of it. Mayfly runs the owner's
  * apps, so it has no more of the box than it needs.
  */
-export function pondHelper(folders: HelperFolders = helperFolders(), { timeoutMs, everyMs }: Patience = PATIENT): PondPorts {
+export function pondHelper(backup: BackupPorts, folders: HelperFolders = helperFolders(), { timeoutMs, everyMs }: Patience = PATIENT): PondPorts {
   const answered = async (file: string, id: string): Promise<{ readonly ok: boolean; readonly problem?: string } | undefined> => {
     try {
       const answer = JSON.parse(await readFile(join(folders.run, "results", file), "utf8")) as { id?: unknown; ok?: unknown; problem?: unknown };
@@ -59,5 +59,6 @@ export function pondHelper(folders: HelperFolders = helperFolders(), { timeoutMs
     shell: (keys) => ask("shell.json", keys === null ? { action: "disable" } : { action: "enable", keys }),
     update: () => ask("update.json", { action: "now" }),
     power: (action) => ask("power.json", { action }),
+    backup,
   };
 }
