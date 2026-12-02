@@ -4,6 +4,7 @@ import { build } from "esbuild";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { notices } from "../shared/notices.ts";
+import { imagesFile } from "./images.ts";
 import { ownerIndex } from "../shared/owner/owner-index.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -39,5 +40,7 @@ for (const folder of [media, `${media}owner/`]) {
 await copyFile(`${shared}ui/ui.css`, `${media}owner/ui.css`);
 for (const file of ["owner.css", "manifest.webmanifest"]) await copyFile(`${shared}owner/${file}`, `${media}owner/${file}`);
 await writeFile(`${media}owner/index.html`, ownerIndex(await readFile(`${shared}ui/index.html`, "utf8"), await readFile(`${shared}owner/unpaired.html`, "utf8")));
+// The images this Mayfly pins, for the Pond to pull before it switches to it.
+await writeFile(`${out}images.json`, imagesFile());
 await copyFile(`${root}LICENSE`, `${out}LICENSE`);
 await writeFile(`${out}THIRD-PARTY-NOTICES.txt`, await notices(root, [pond.metafile, owner.metafile]));

@@ -8,7 +8,7 @@ import { onPhone, phoneDoorPort, type PhoneSignIn } from "./phone.ts";
 import { proxyConfig } from "./proxy-config.ts";
 
 // Pinned by digest: every app runs the proxy the contract was tested against, whatever the tag comes to name.
-const IMAGE = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
+export const AUTH_PROXY_IMAGE = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
 const PORT = 4180;
 // The phone door shares the pod's network with the localhost door, so it listens on the next port.
 const PHONE_DOOR_PORT = 4181;
@@ -63,7 +63,7 @@ export function proxyConfigVolume(appName: string): ConfigMapVolume {
 function door(name: string, appName: string, origin: Origin, ports: { readonly listen: number; readonly publish: number }): Container {
   return {
     name,
-    image: IMAGE,
+    image: AUTH_PROXY_IMAGE,
     args: [`--alpha-config=${CONFIG_DIR}/${settingsFile(name)}`, ...signInArgs(appName, origin)],
     // Identity provider and allowed roles live in the ConfigMap, so a recipient never edits the pod.
     envFrom: [{ configMapRef: { name: authConfigName(appName) } }],
