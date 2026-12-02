@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Podman's own image of Fedora 45 and the Podman a Pond ships. The integration tests run on it, and the image for a Pond says which
+  # version it was tested on, as a label, for the Pond's build to hold its own Podman to.
+  PODMAN6: quay.io/podman/stable:v6.2.1@sha256:1e0371fee6f525d3cc961036a1b5bfe664a2932218aebc461f8264004f7a6896
+
 # Actions are pinned to a commit, with their tag alongside.
 jobs:
   checks:
@@ -76,9 +81,6 @@ jobs:
   podman6:
     name: Integration tests on Podman 6, rootless on Fedora 45
     runs-on: ubuntu-24.04
-    env:
-      # Podman's own image of it: Fedora 45 and Podman 6.2.1, as on a Pond.
-      PODMAN6: quay.io/podman/stable:v6.2.1@sha256:1e0371fee6f525d3cc961036a1b5bfe664a2932218aebc461f8264004f7a6896
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -157,8 +159,10 @@ jobs:
       - name: Build Mayfly for a Pond
         run: |
           npm run build:pond
+          tested="$(sed -E 's|.*:v([0-9]+\.[0-9]+\.[0-9]+)@sha256:.*|\1|' <<<"$PODMAN6")"
+          [[ "$tested" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No Podman version in $PODMAN6"; exit 1; }
           podman build --quiet --source-date-epoch 0 --rewrite-timestamp --platform linux/amd64,linux/arm64 --build-arg REVISION="$GITHUB_SHA" \
-            --manifest localhost/mayfly-pond:dev pond
+            --build-arg PODMAN_TESTED="$tested" --manifest localhost/mayfly-pond:dev pond
       - uses: ./.github/actions/publish-image
         with:
           local: localhost/mayfly-pond:dev

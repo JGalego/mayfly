@@ -3,11 +3,13 @@
 FROM scratch
 
 ARG REVISION
+ARG PODMAN_TESTED
 LABEL org.opencontainers.image.title="Mayfly for a Pond" \
       org.opencontainers.image.description="Mayfly, headless, for a small box at home that the owner reaches from their devices." \
       org.opencontainers.image.vendor="JGalego" \
       org.opencontainers.image.source="https://github.com/JGalego/mayfly" \
       org.opencontainers.image.revision="${REVISION}" \
-      org.opencontainers.image.licenses="AGPL-3.0-only"
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.mayfly.pond.podman-tested="${PODMAN_TESTED}"
 
 COPY dist /mayfly
