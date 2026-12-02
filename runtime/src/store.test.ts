@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { kindsFrom } from "./records.ts";
-import { checkStore, copyStore, exportStore, openStore } from "./store.ts";
+import { checkStore, copyStore, exportStore, importStore, openStore } from "./store.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "mayfly-store-"));
 let files = 0;
@@ -218,6 +218,51 @@ describe("exporting an app's store", () => {
     exportStore(join(folder, "none.db"), (chunk) => (written += chunk));
 
     assert.deepEqual(JSON.parse(written), {});
+  });
+});
+
+describe("importing an app's records", () => {
+  const exported = (file: string) => {
+    let written = "";
+    exportStore(file, (chunk) => (written += chunk));
+    return written;
+  };
+  const lines = (text: string) => text.split("\n");
+
+  it("puts back every record of an export, as the app that kept them reads them", async () => {
+    const from = newFile();
+    const store = openStore(from, v2);
+    store.set("task:1", { title: "t, with a comma", done: false, tags: ["a\nb"] });
+    store.set("note:ana@example.com:1", { text: "n" });
+    const to = newFile();
+
+    await importStore(to, lines(exported(from)));
+
+    assert.deepEqual(JSON.parse(exported(to)), JSON.parse(exported(from)));
+    assert.deepEqual(openStore(to, v2).get("task:1"), { title: "t, with a comma", done: false, tags: ["a\nb"] });
+  });
+
+  it("replaces what a store held, and keeps none for an export with none", async () => {
+    const to = newFile();
+    openStore(to, v1).set("note:old", { text: "old" });
+    const from = newFile();
+    openStore(from, v1).set("note:new", { text: "new" });
+
+    await importStore(to, lines(exported(from)));
+    assert.deepEqual(JSON.parse(exported(to)), { "note:new": { text: "new" } });
+
+    await importStore(to, lines(exported(join(folder, "none.db"))));
+    assert.equal(existsSync(to), false);
+  });
+
+  it("leaves a store as it was when the export is cut short or isn't one", async () => {
+    const to = newFile();
+    openStore(to, v1).set("note:old", { text: "old" });
+
+    for (const broken of ['{\n  "note:1": {"text":"n"},', '{\n  "note:1": 3\n}\n', '{\n  "note:1": {"text":\n}\n', "", "[]\n"]) await assert.rejects(importStore(to, lines(broken)), /isn't a whole export/, broken);
+
+    assert.deepEqual(JSON.parse(exported(to)), { "note:old": { text: "old" } });
+    assert.equal(existsSync(`${to}.copy`), false);
   });
 });
 

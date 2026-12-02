@@ -1,6 +1,6 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { kindFor, misfitsOf, refusal, type Kind, type Misfit } from "./records.ts";
+import { isObject, kindFor, misfitsOf, refusal, type Kind, type Misfit } from "./records.ts";
 
 /** Where an app's records live: the one writable folder in its container, on a volume of its own. */
 export const DATA_FILE = "/data/app.db";
@@ -152,18 +152,77 @@ export function exportStore(file: string, write: (chunk: string) => void): void 
   write("\n}\n");
 }
 
+/**
+ * Puts the records of an export, its lines as `exportStore` writes them, in place of a store's, a line at a time, so a large one
+ * needs little memory. The new store is written beside the other and renamed over it, so an export cut short, or anything else,
+ * leaves the other as it was. An export with no records leaves no store. Whether the records fit an app's kinds is the trial's to say.
+ */
+export async function importStore(file: string, lines: Iterable<string> | AsyncIterable<string>): Promise<void> {
+  const copy = `${file}.copy`;
+  rmSync(copy, { force: true });
+  const db = database(copy);
+  try {
+    const records = await put(db, lines);
+    db.close();
+    if (existsSync(file)) rollBack(file);
+    if (records > 0) renameSync(copy, file);
+    else rmSync(file, { force: true });
+  } finally {
+    if (db.isOpen) db.close();
+    rmSync(copy, { force: true });
+  }
+}
+
+/** Puts each record of an export's lines in a database, in one transaction, and says how many there were. */
+async function put(db: DatabaseSync, lines: Iterable<string> | AsyncIterable<string>): Promise<number> {
+  const insert = db.prepare("INSERT INTO records (key, value) VALUES (?, ?)");
+  let place: "before" | "inside" | "after" = "before";
+  let records = 0;
+  db.exec("BEGIN");
+  for await (const line of lines) {
+    if (place === "before" && line === "{") place = "inside";
+    else if (place === "inside" && line === "}") place = "after";
+    else if (place === "inside" && line !== "") {
+      const [key, value] = entryOn(line);
+      insert.run(key, JSON.stringify(value));
+      records += 1;
+    } else if (line !== "") throw notAnExport();
+  }
+  if (place !== "after") throw notAnExport();
+  db.exec("COMMIT");
+  return records;
+}
+
+/** The one record on a line of an export: `"key": {...}`, and a comma after all but the last. */
+function entryOn(line: string): [string, Fields] {
+  try {
+    const [entry, ...others] = Object.entries(JSON.parse(`{${line.replace(/,$/, "")}}`) as Record<string, unknown>);
+    if (entry !== undefined && others.length === 0 && isObject(entry[1])) return [entry[0], entry[1]];
+  } catch {
+    // Said below, as a line that holds anything else is.
+  }
+  throw notAnExport();
+}
+
+const notAnExport = (): Error => new Error("This isn't a whole export of an app's records");
+
 function open(file: string): Statements {
-  const db = new DatabaseSync(file, { timeout: BUSY_MS });
-  db.exec("CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
-  // SQLite refuses to grow the file past this, which keeps one app from filling the disk through its store.
-  const { page_size: pageSize } = db.prepare("PRAGMA page_size").get() as { page_size: number };
-  db.exec(`PRAGMA max_page_count = ${Math.floor(MAX_BYTES / pageSize)}`);
+  const db = database(file);
   return {
     get: db.prepare("SELECT value FROM records WHERE key = ?"),
     put: db.prepare("INSERT INTO records (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value"),
     delete: db.prepare("DELETE FROM records WHERE key = ?"),
     from: db.prepare("SELECT key, value FROM records WHERE key >= ? ORDER BY key"),
   };
+}
+
+function database(file: string): DatabaseSync {
+  const db = new DatabaseSync(file, { timeout: BUSY_MS });
+  db.exec("CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
+  // SQLite refuses to grow the file past this, which keeps one app from filling the disk through its store.
+  const { page_size: pageSize } = db.prepare("PRAGMA page_size").get() as { page_size: number };
+  db.exec(`PRAGMA max_page_count = ${Math.floor(MAX_BYTES / pageSize)}`);
+  return db;
 }
 
 function declared(kind: Kind, record: Fields): Fields {
