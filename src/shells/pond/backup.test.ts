@@ -27,9 +27,9 @@ function setUp({ configured = true, resticFails, repositoryExists = true }: { co
   const staged: Record<string, string> = {};
   const restic: Restic = async (args, env) => {
     asked.push({ args, env });
-    if (args[0] === "cat" && !repositoryExists && !asked.some((call) => call.args[0] === "init")) throw new Error("Fatal: unable to open config file");
     const failure = resticFails?.(args);
     if (failure !== undefined) throw new Error(failure);
+    if (args[0] === "init" && repositoryExists) throw new Error(`Fatal: create key in repository at ${env.RESTIC_REPOSITORY} failed: repository master key and config already initialized`);
     if (args[0] === "backup") {
       const folder = args.at(-1) as string;
       for (const file of ["state.json", "settings.json", "secrets.json", "files/ab/abcdef", "records/lunch-split.json"]) staged[file] = readFileSync(join(folder, file), "utf8");
@@ -52,14 +52,14 @@ describe("backing a Pond up", () => {
 
     assert.equal(await backups.now(), undefined);
 
-    assert.deepEqual(asked.map(({ args }) => args[0]), ["cat", "backup", "forget"]);
+    assert.deepEqual(asked.map(({ args }) => args[0]), ["init", "unlock", "backup", "forget"]);
     assert.equal(staged["state.json"], '{"apps":[]}');
     assert.equal(staged["settings.json"], '{"developer":true}');
     assert.equal(staged["files/ab/abcdef"], "an attached file");
     assert.equal(staged["records/lunch-split.json"], '{"visit:lunch-split":1}');
     assert.equal(staged.listing, "lunch-split.json");
-    assert.deepEqual(asked[1]?.args.slice(0, -1), ["backup", "--host", "pond", "--tag", "mayfly", "--quiet"]);
-    assert.deepEqual(asked[2]?.args, ["forget", "--host", "pond", "--tag", "mayfly", "--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6", "--prune", "--quiet"]);
+    assert.deepEqual(asked[2]?.args.slice(0, -1), ["backup", "--host", "pond", "--tag", "mayfly", "--quiet"]);
+    assert.deepEqual(asked[3]?.args, ["forget", "--host", "pond", "--tag", "mayfly", "--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6", "--prune", "--quiet"]);
   });
 
   it("keeps the secrets in the backup, but not where the backups go and the password to them", async () => {
@@ -88,7 +88,25 @@ describe("backing a Pond up", () => {
     const { backups, asked } = setUp({ repositoryExists: false });
 
     assert.equal(await backups.now(), undefined);
-    assert.deepEqual(asked.map(({ args }) => args[0]), ["cat", "init", "backup", "forget"]);
+    assert.deepEqual(asked.map(({ args }) => args[0]), ["init", "backup", "forget"]);
+  });
+
+  it("goes no further when the repository can't be made for another reason, and says why, naming the storage and not its address", async () => {
+    const refused = "Fatal: create repository at s3:https://s3.example.com/my-pond failed: client.BucketExists: The Access Key Id you provided does not exist";
+    const { backups, asked } = setUp({ resticFails: (args) => (args[0] === "init" ? refused : undefined) });
+
+    assert.equal(await backups.now(), "The backup did not finish");
+
+    assert.deepEqual(asked.map(({ args }) => args[0]), ["init"]);
+    assert.equal((await backups.status()).last?.problem, "Fatal: create repository at the storage failed: client.BucketExists: The Access Key Id you provided does not exist");
+  });
+
+  it("says why restic gave up, not where, when it says both", async () => {
+    const { backups } = setUp({ resticFails: (args) => (args[0] === "unlock" ? "Load returned error, retrying\nFatal: unable to open config file: Stat: Access Denied.\ns3:https://s3.example.com/my-pond" : undefined) });
+
+    await backups.now();
+
+    assert.equal((await backups.status()).last?.problem, "Fatal: unable to open config file: Stat: Access Denied.");
   });
 
   it("leaves no copy of what it staged behind, when it works and when it doesn't", async () => {
@@ -133,7 +151,7 @@ describe("setting the backups up", () => {
     assert.equal(await backups.save({ ...SETTINGS, endpoint: " https://s3.example.com/ ", bucket: " my-pond " }), undefined);
 
     assert.deepEqual(kept(), SETTINGS);
-    assert.deepEqual(asked.map(({ args }) => args[0]), ["cat", "backup", "forget"]);
+    assert.deepEqual(asked.map(({ args }) => args[0]), ["init", "unlock", "backup", "forget"]);
   });
 
   it("says what is wrong with what was typed, and keeps none of it", async () => {

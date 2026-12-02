@@ -31,8 +31,10 @@ const KEPT = ["--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6"] 
 // Every backup is from this host with this tag, so what is forgotten is only what Mayfly made.
 const MARK = ["--host", "pond", "--tag", "mayfly"] as const;
 const LONGEST_PROBLEM = 200;
+// What `restic init` says of a repository that is there already, which is every time but the first.
+const ALREADY_MADE = /already initialized/;
 
-/** restic as the Pond's image has it. Its answer is all text, and a failure says why on its last line. */
+/** restic as the Pond's image has it. Its answer is all text, and a failure says why on a line that starts with Fatal. */
 export const resticOnPath: Restic = async (args, env) => {
   try {
     return (await exec("restic", [...args], { env: { PATH: process.env.PATH ?? "/usr/bin", ...env }, timeout: SIX_HOURS, maxBuffer: 64 * 1024 * 1024 })).stdout;
@@ -68,8 +70,9 @@ export function pondBackups({ sources, secrets, restic = resticOnPath, now = Dat
   /** What was meant to be shown, and none of what unlocks the backups. */
   const said = (error: unknown, config: BackupInput): string => {
     const lines = (error instanceof Error ? error.message : String(error)).split("\n").map((line) => line.trim()).filter((line) => line !== "");
-    const last = [config.secretKey, config.accessKey, config.password].reduce((text, secret) => text.replaceAll(secret, "…"), lines.at(-1) ?? "It did not say why");
-    return last.slice(0, LONGEST_PROBLEM);
+    // restic may follow why with where, on a line of its own, and the address would crowd why out of what is shown.
+    const why = (lines.findLast((line) => line.startsWith("Fatal")) ?? lines.at(-1) ?? "It did not say why").replaceAll(environment(config).RESTIC_REPOSITORY ?? "", "the storage");
+    return [config.secretKey, config.accessKey, config.password].reduce((text, secret) => text.replaceAll(secret, "…"), why).slice(0, LONGEST_PROBLEM);
   };
 
   const record = (last: Last): Promise<void> => writeJson(statusFile, last);
@@ -88,13 +91,27 @@ export function pondBackups({ sources, secrets, restic = resticOnPath, now = Dat
     for (const app of await sources.apps()) if (app.keepsData === true) await writeFile(join(folder, "records", `${app.name}.json`), await sources.records(app.name), { mode: 0o600 });
   }
 
+  /**
+   * Makes the repository if there is none, and if there is one, clears the lock a backup cut short may have left, which would stop
+   * every one after it: restic removes only a lock whose backup is gone. `init` is what asks first because, given a bucket that
+   * isn't there or keys the storage refuses, it makes the one or says the other at once, where opening a repository that way
+   * retries for a quarter of an hour.
+   */
+  async function prepare(env: Readonly<Record<string, string>>): Promise<void> {
+    try {
+      await restic(["init"], env);
+    } catch (error) {
+      if (!ALREADY_MADE.test((error as Error).message)) throw error;
+      await restic(["unlock"], env);
+    }
+  }
+
   async function backUp(config: BackupInput): Promise<void> {
     const staging = join(sources.data, "backup-staging");
     const env = environment(config);
     await stage(staging);
     try {
-      // A repository that isn't there yet is made, once.
-      await restic(["cat", "config"], env).catch(() => restic(["init"], env));
+      await prepare(env);
       await restic(["backup", ...MARK, "--quiet", staging], env);
       await restic(["forget", ...MARK, ...KEPT, "--prune", "--quiet"], env);
     } finally {
