@@ -14,6 +14,7 @@ const PORTS: ControlPorts = {
   ownerPairing: async () => ({ url: "https://pond.tail1a2b.ts.net:38099/#pair=code", expires: 1234 }),
   recoveryWorks: async (code) => code === "RECOV-ERYCO",
   ownerPaired: async () => false,
+  saveState: async () => undefined,
 };
 
 async function start(ports: Partial<ControlPorts> = {}) {
@@ -35,6 +36,15 @@ function ask(socketPath: string, method: string, path: string, body?: object): P
 }
 
 describe("Mayfly's control socket on a Pond", () => {
+  it("keeps the state when the update asks, and says so only once it has", async () => {
+    let kept = 0;
+    const socket = await start({ saveState: async () => void (kept += 1) });
+
+    assert.deepEqual(await ask(socket, "POST", "/save-state"), { status: 200, body: { saved: true } });
+    assert.equal(kept, 1);
+    assert.equal((await ask(await start({ saveState: async () => Promise.reject(new Error("disk full")) }), "POST", "/save-state")).status, 500);
+  });
+
   it("says whether Mayfly is well, for the health check", async () => {
     const well = await start();
     const unwell = await start({ healthy: async () => false });

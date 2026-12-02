@@ -46,8 +46,9 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
   const secrets = secretsFile(join(data, "secrets.json"));
   const settings = await settingsFile(join(data, "settings.json"));
   const phoneNetwork = tailscaleNetwork();
+  const store = jsonFileStore(join(data, "state.json"));
   const engine = createEngine({
-    store: jsonFileStore(join(data, "state.json")),
+    store,
     deployer: podmanDeployer,
     observer: podmanObserver,
     identity: dexIdentity(await readFile(join(folder, "logo.svg"), "utf8")),
@@ -103,6 +104,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
     },
     recoveryWorks: (code) => engine.recoveryWorks(code),
     ownerPaired: async () => (await engine.phones()).some((device) => device.owner === true),
+    saveState: () => store.keepCopy(),
   });
   await forgetPhonesForMakingApps(engine);
   await engine.clearLeftovers().catch(() => undefined);

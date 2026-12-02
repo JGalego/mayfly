@@ -12,6 +12,8 @@ export interface ControlPorts {
   recoveryWorks(code: string): Promise<boolean>;
   /** Whether a device of the owner's is paired, which ends setup. */
   ownerPaired(): Promise<boolean>;
+  /** Keeps the state as it is, for the update that is about to switch the Pond to another image: see the state file. */
+  saveState(): Promise<void>;
 }
 
 export interface Control {
@@ -39,6 +41,10 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
     return send(response, "problem" in pairing ? 409 : 200, pairing);
   }
   if (route === "GET /owner-paired") return send(response, 200, { paired: await ports.ownerPaired() });
+  if (route === "POST /save-state") {
+    await ports.saveState();
+    return send(response, 200, { saved: true });
+  }
   if (route === "POST /recovery-works") {
     const { code } = ((await bodyOf(request)) ?? {}) as { code?: unknown };
     if (typeof code !== "string") return send(response, 400, {});
