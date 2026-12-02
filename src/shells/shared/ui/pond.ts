@@ -114,7 +114,13 @@ function renderPond(): void {
   turnOff.replaceChildren(icon("close"), waiting && wanted?.on === false ? "Turning off…" : "Turn off");
   element("pond-shell-keys-list").replaceChildren(...(shell?.keys ?? []).map((key) => h("li", "model-card", h("div", "model-facts", h("p", "quiet", key)))));
   renderBackups();
-  element("pond-shell-reach").replaceChildren(...(shell?.running !== true ? ["Waiting for the shell to start"] : shell.command === null ? ["Running"] : ["Connect with ", nameChip(shell.command)]));
+  element("pond-shell-reach").replaceChildren(...(shell?.running !== true ? ["Waiting for the shell to start"] : reach(shell.command, pond?.host ?? null)));
+}
+
+/** How to reach the shell: as root for the whole Pond, or as mayfly, which runs the apps, to look after them without being root. */
+function reach(command: string | null, host: string | null): (Node | string)[] {
+  if (command === null || host === null) return ["Running"];
+  return ["Connect with ", nameChip(command), " or for your apps alone with ", nameChip(`ssh mayfly@${host}`)];
 }
 
 function renderBackups(): void {
