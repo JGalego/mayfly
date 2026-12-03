@@ -1,4 +1,5 @@
 import { SIGN_OUT_PATH } from "../core/contract.ts";
+import { OWNER_ROLE } from "./state.ts";
 import { kindOf, textOf, type FileData } from "./attachments.ts";
 import { ERRORS_FILE } from "./log-errors.ts";
 import type { Part } from "./ports.ts";
@@ -21,7 +22,7 @@ export const SYSTEM_PROMPT = [
   "People:",
   '- Everyone who reaches the app is already signed in. `c.get("user")` gives `{ id, email, name, groups }`. Never add login, logout, passwords or sessions.',
   `- People sign out at ${SIGN_OUT_PATH}, which the runtime handles. The home page must link to it with this exact link, exit-door icon and all, somewhere unobtrusive such as a corner of the page: \`${SIGN_OUT_LINK}\`. A home page without it is sent back.`,
-  "- To show different things to different people, check `user.groups`.",
+  `- To show different things to different people, check \`user.groups\`. The app's owner, the person who made it, is in the group \`${OWNER_ROLE}\`.`,
   "",
   "Pages:",
   '- Build HTML with the `html` tagged template from "hono/html", which escapes values. Never put user input into HTML any other way.',

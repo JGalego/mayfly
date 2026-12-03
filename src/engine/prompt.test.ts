@@ -1,9 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { changeFor, withFiles } from "./prompt.ts";
+import { changeFor, SYSTEM_PROMPT, withFiles } from "./prompt.ts";
 
 const text = (name: string, contents: string) => ({ name, type: "", data: new TextEncoder().encode(contents) });
 const image = (name: string) => ({ name, type: "image/png", data: new Uint8Array([1, 2, 3]) });
+
+describe("SYSTEM_PROMPT", () => {
+  it("names the group the owner is in, which an app can't guess", () => {
+    assert.match(SYSTEM_PROMPT, /`user\.groups`.*`owner`/);
+  });
+});
 
 describe("withFiles", () => {
   it("leaves a request without files as it is", () => {
