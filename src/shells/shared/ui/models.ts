@@ -2,6 +2,8 @@ import { fileName } from "../../../core/model-file.ts";
 import type { ModelCheck } from "../doctor.ts";
 import type { FromUi, ModelView, ToUi } from "../messages.ts";
 import { endpointOf, isProvider, PROVIDERS, SUGGESTED, type Provider } from "../settings.ts";
+import { brandLogo } from "./brand-logo.ts";
+import { brandOf } from "./brands.ts";
 import { findingMark } from "./doctor-view.ts";
 import { focusKeys, h, keepTime } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
@@ -129,16 +131,7 @@ function modelCard(model: ModelView, isDefault: boolean, check: HTMLElement[], p
     }),
     ...(isDefault ? [] : [button("trash", "Remove", () => post({ type: "remove-model", id: model.id }), true)]),
   ];
-  return h("li", "model-card", monogram(where), h("div", "model-facts", name, facts, ...check), focusKeys(h("div", "model-actions", ...actions), `model:${model.id}`));
-}
-
-/** The provider's first letter on a tint of its own, so each provider looks the same wherever it shows. */
-function monogram(host: string): HTMLElement {
-  const word = host.replace(/^(api|www|router)\./, "").split(/[.:]/)[0] ?? host;
-  const badge = h("span", "monogram", (word[0] ?? "?").toUpperCase());
-  badge.setAttribute("aria-hidden", "true");
-  badge.style.setProperty("--hue", String([...word].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7)));
-  return badge;
+  return h("li", "model-card", brandLogo(brandOf(model)), h("div", "model-facts", name, facts, ...check), focusKeys(h("div", "model-actions", ...actions), `model:${model.id}`));
 }
 
 function hostOf(url: string): string {
