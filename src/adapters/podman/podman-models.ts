@@ -8,8 +8,8 @@ import { PortTaken, type ModelHost, type Served } from "../../engine/ports.ts";
 import { podman, run } from "./cli.ts";
 import { imageExists, removeVolume } from "./podman.ts";
 
-// Where Mayfly asks the model, or the next one free.
-const FIRST_PORT = 18090;
+// Where Mayfly asks the model, or the next one free: below the ports its own page takes, and so below every app's.
+const FIRST_PORT = 18080;
 const PORTS = 10;
 const FOLDER = "/models";
 // A large model over a slow line, and then onto a slow disk.
