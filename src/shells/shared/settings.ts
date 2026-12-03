@@ -1,5 +1,7 @@
-/** Who writes the apps: OpenAI, or any other service that speaks its API. */
-export const PROVIDERS = { openai: "OpenAI", "openai-compatible": "OpenAI-compatible" } as const;
+import { ROUTER } from "../../adapters/huggingface/addresses.ts";
+
+/** Who writes the apps: OpenAI, Hugging Face, or any other service that speaks OpenAI's API. */
+export const PROVIDERS = { openai: "OpenAI", huggingface: "Hugging Face", "openai-compatible": "OpenAI-compatible" } as const;
 
 export type Provider = keyof typeof PROVIDERS;
 
@@ -7,7 +9,7 @@ export type Provider = keyof typeof PROVIDERS;
 export interface ModelSetting {
   readonly id: string;
   readonly provider: Provider;
-  /** Used only by an OpenAI-compatible provider. OpenAI's endpoint is fixed. */
+  /** Used only by an OpenAI-compatible provider. The others' endpoints are fixed. */
   readonly baseUrl: string;
   readonly model: string;
   /** What the person calls it, if they named it. Versions and usage keep its label, which says what it is. */
@@ -20,7 +22,7 @@ export interface Models {
   readonly default: string;
 }
 
-const OPENAI_ENDPOINT = "https://api.openai.com/v1";
+const FIXED: Partial<Record<Provider, string>> = { openai: "https://api.openai.com/v1", huggingface: ROUTER };
 
 const OPENAI: ModelSetting = { id: "openai", provider: "openai", baseUrl: "", model: "gpt-6.2-sol" };
 
@@ -28,8 +30,8 @@ const OPENAI: ModelSetting = { id: "openai", provider: "openai", baseUrl: "", mo
 export const FIRST_MODELS: Models = { models: [OPENAI], default: OPENAI.id };
 
 /** Where the model's requests go, and so the only place its API key is sent. */
-export function endpointOf(setting: ModelSetting): string {
-  return setting.provider === "openai" ? OPENAI_ENDPOINT : setting.baseUrl;
+export function endpointOf(setting: Pick<ModelSetting, "provider" | "baseUrl">): string {
+  return FIXED[setting.provider] ?? setting.baseUrl;
 }
 
 /** The model as people know it: "OpenAI · gpt-6.2-sol", or with the server for another provider. */
@@ -42,10 +44,15 @@ export function nameOf(setting: ModelSetting): string {
   return setting.name ?? labelOf(setting);
 }
 
-/** Who provides a model: OpenAI, or the server another provider runs on. */
+/** Who provides a model: OpenAI, Hugging Face, or the server another provider runs on. */
 export function providerOf({ provider, baseUrl }: Pick<ModelSetting, "provider" | "baseUrl">): string {
-  if (provider === "openai") return PROVIDERS.openai;
+  if (provider !== "openai-compatible") return PROVIDERS[provider];
   return URL.canParse(baseUrl) ? new URL(baseUrl).host : baseUrl;
+}
+
+/** What a provider asks for, as it calls it. */
+export function keyOf({ provider }: Pick<ModelSetting, "provider">): string {
+  return provider === "huggingface" ? "a Hugging Face token" : "an API key";
 }
 
 /** The model with this id, or the default one. */

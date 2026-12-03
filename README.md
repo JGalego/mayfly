@@ -36,12 +36,12 @@ Describe what you need. Mayfly builds a small web app and runs it in Podman on y
 ### Prerequisites
 
 - [Podman Desktop](https://podman-desktop.io/) with Podman 5 or later running.
-- [OpenAI](https://platform.openai.com/api-keys) or another OpenAI-compatible provider.
+- [OpenAI](https://platform.openai.com/api-keys), [Hugging Face](https://huggingface.co/settings/tokens) or another OpenAI-compatible provider.
 
 ### Steps
 
 1. In Podman Desktop, open **Extensions**, choose **Install custom…**, and enter `ghcr.io/jgalego/mayfly-extension:0.4.0`. [CHANGELOG.md](CHANGELOG.md) says what changed.
-2. Open **Mayfly → Settings → Models**. The default is OpenAI's `gpt-6.2-sol`. Add a key or choose another provider and model. Podman Desktop stores the key, and Mayfly sends it only to the endpoint it was saved for. Your requests, their attachments and your apps' code go to that provider, and `/fix` sends the errors an app logged, which can hold what its users typed. The conversation shows them as `errors.txt`.
+2. Open **Mayfly → Settings → Models**. The default is OpenAI's `gpt-6.2-sol`. Add a key or choose another provider and model. For Hugging Face, give a token that may call Inference Providers, and pick a model from those it hosts. Podman Desktop stores the key, and Mayfly sends it only to the endpoint it was saved for. Your requests, their attachments and your apps' code go to that provider, and `/fix` sends the errors an app logged, which can hold what its users typed. The conversation shows them as `errors.txt`.
 3. Choose **New app** and describe what you need. You can attach images, such as a mockup, and text files with data (`.txt`, `.md`, `.csv`, `.tsv`, `.json`): use the paperclip, or paste or drop them. After deployment, sign in with the email and password under **Sign-in details**, next to **Open app**.
 4. Ask for changes in the app's conversation. A successful update replaces the previous version at the same address. Type `/` for commands: `/ask` a question without changing the app, `/fix` the errors it logged, `/retry` your last request, `/undo` the last deploy, `/start` it again after it stopped, or switch its `/model`, `/rename` it or `/remove` it.
 

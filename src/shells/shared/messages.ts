@@ -60,6 +60,8 @@ export type FromUi =
   | { readonly type: "show-password"; readonly email?: string }
   | { readonly type: "save-model"; readonly model: ModelSetting; readonly apiKey: string }
   | { readonly type: "remove-model"; readonly id: string }
+  /** The models Hugging Face hosts, for the form to choose from. */
+  | { readonly type: "offered-models" }
   | { readonly type: "default-model"; readonly id: string }
   | { readonly type: "use-model"; readonly app: string; readonly model: string }
   | { readonly type: "star"; readonly app: string; readonly starred: boolean }
@@ -189,6 +191,7 @@ export type ToUi =
   | ({ readonly type: "doctor" } & Examination)
   | { readonly type: "activity"; readonly entries: readonly Activity[] }
   | { readonly type: "logs"; readonly pod: string; readonly container: string; readonly lines: readonly string[] }
+  | { readonly type: "offered-models"; readonly ids: readonly string[] }
   | { readonly type: "code"; readonly app: string; readonly version: string; readonly routes: string; readonly thinking: string }
   | { readonly type: "notice"; readonly text: string }
   /** A form's save went through, so the page can close it: until then it keeps what was typed. */

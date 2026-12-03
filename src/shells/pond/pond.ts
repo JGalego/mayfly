@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { dexIdentity } from "../../adapters/dex/dex-identity.ts";
+import { hostedModels } from "../../adapters/huggingface/hosted.ts";
 import { fileStore } from "../../adapters/files/file-store.ts";
 import { readJson, writeJson } from "../../adapters/json-file/json-file.ts";
 import { jsonFileStore } from "../../adapters/json-file/json-file-store.ts";
@@ -249,6 +250,7 @@ async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, 
     // Served from the start, and never stopped: it's the only way in.
     phonePage: { start: () => page.start(), stop: async () => undefined },
     keys: secrets.keys,
+    hostedModels,
     mail: { ...secrets.mail, verify, send: (account, message) => send(account, { ...message, images: [{ ...LOGO, content: icon }] }) },
     place: "pond",
     showRecoveryCode: async (code) => tell()?.tell({ type: "recovery-code", code }),

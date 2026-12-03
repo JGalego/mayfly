@@ -54,6 +54,8 @@ export interface ControllerPorts {
   /** API keys, each kept for the endpoint it was given for. */
   readonly keys: { has(endpoint: string): Promise<boolean>; save(endpoint: string, key: string): Promise<void>; delete(endpoint: string): Promise<void> };
   readonly mail: MailPorts["mail"];
+  /** The models Hugging Face hosts. */
+  readonly hostedModels: () => Promise<readonly string[]>;
   /** Where Mayfly runs: on the person's computer, in Podman Desktop, or on a Pond, a box with no screen the owner reaches from their devices. */
   readonly place: "computer" | "pond";
   /** Shows a new recovery code to the owner's device that asked, and to no other. Only a Pond has one. */
@@ -108,6 +110,8 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       return settle(removeModel(request.id, session), session);
     case "default-model":
       return settle(makeDefault(request.id, session), session);
+    case "offered-models":
+      return session.post({ type: "offered-models", ids: await session.hostedModels() });
     case "use-model":
       return useModel(request.app, request.model, session);
     case "star":
@@ -825,6 +829,8 @@ function readRequest(message: unknown): FromUi | undefined {
     case "code":
     case "deploy":
       return typeof app === "string" && typeof version === "string" ? { type, app, version } : undefined;
+    case "offered-models":
+      return { type };
     case "save-model": {
       const setting: ModelSetting | undefined = readModel(model);
       return setting !== undefined && typeof apiKey === "string" ? { type, model: setting, apiKey } : undefined;

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Hugging Face** is a provider: add a token and pick one of the models it hosts.
+
 ## 0.4.0
 
 In Podman Desktop, open **Extensions**, choose **Install custom…**, and enter `ghcr.io/jgalego/mayfly-extension:0.4.0`.

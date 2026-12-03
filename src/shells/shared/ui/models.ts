@@ -1,6 +1,6 @@
 import type { ModelCheck } from "../doctor.ts";
 import type { FromUi, ModelView, ToUi } from "../messages.ts";
-import { isProvider, PROVIDERS } from "../settings.ts";
+import { endpointOf, isProvider, PROVIDERS } from "../settings.ts";
 import { findingMark } from "./doctor-view.ts";
 import { focusKeys, h, keepTime } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
@@ -17,11 +17,17 @@ const apiKey = element<HTMLInputElement>("api-key");
 let editing: string | undefined;
 /** A save the extension has not answered yet. The form closes when it accepts, and stays open when it refuses. */
 let saving = false;
+/** Asks for the models Hugging Face hosts, once the form wants them. */
+let askForOffered = (): void => {};
 
 /** Wires the Models section of Settings to the extension. */
 export function setUpModels(post: (message: FromUi) => void, redraw: () => void): void {
   provider.replaceChildren(...Object.entries(PROVIDERS).map(([value, label]) => new Option(label, value)));
-  provider.addEventListener("change", showEndpointField);
+  provider.addEventListener("change", () => {
+    modelName.value = "";
+    showProviderFields();
+  });
+  askForOffered = () => post({ type: "offered-models" });
   element("add-model").addEventListener("click", () => {
     openForm(undefined);
     redraw();
@@ -49,7 +55,12 @@ export function openForm(model: ModelView | undefined): void {
   apiKey.value = "";
   apiKey.placeholder = model?.hasApiKey === true ? "Leave blank to keep the saved key" : "";
   element("model-form-title").textContent = model === undefined ? "Add a model" : `Change ${model.label}`;
-  showEndpointField();
+  showProviderFields();
+}
+
+/** The models Hugging Face hosts, which the model field suggests as the person types. */
+export function offerModels(ids: readonly string[]): void {
+  element("offered-models").replaceChildren(...ids.map((id) => new Option(id, id)));
 }
 
 /** The extension answered a save: with the new state when it kept the model, with an error when it did not. Says whether a save was kept. */
@@ -71,12 +82,12 @@ export function renderModels(state: State, checks: readonly ModelCheck[] | undef
 }
 
 function modelCard(model: ModelView, isDefault: boolean, check: HTMLElement[], post: (message: FromUi) => void, redraw: () => void): HTMLLIElement {
-  const where = model.provider === "openai" ? "api.openai.com" : hostOf(model.baseUrl);
+  const where = hostOf(endpointOf(model));
   const name = h("p", "model-label", h("span", "model-title", model.name ?? model.model), ...(isDefault ? [h("span", "badge", "Default")] : []));
   name.title = model.label;
   // A name hides which model it is, so the facts say.
   const facts = h("p", "quiet model-where", [...(model.name === undefined ? [] : [model.model]), where].join(" · "));
-  facts.title = model.provider === "openai" ? where : model.baseUrl;
+  facts.title = model.provider === "openai-compatible" ? model.baseUrl : where;
   const actions = [
     ...(isDefault ? [] : [button("star", "Make default", () => post({ type: "default-model", id: model.id }))]),
     button("pencil", "Change", () => {
@@ -90,7 +101,7 @@ function modelCard(model: ModelView, isDefault: boolean, check: HTMLElement[], p
 
 /** The provider's first letter on a tint of its own, so each provider looks the same wherever it shows. */
 function monogram(host: string): HTMLElement {
-  const word = host.replace(/^(api|www)\./, "").split(/[.:]/)[0] ?? host;
+  const word = host.replace(/^(api|www|router)\./, "").split(/[.:]/)[0] ?? host;
   const badge = h("span", "monogram", (word[0] ?? "?").toUpperCase());
   badge.setAttribute("aria-hidden", "true");
   badge.style.setProperty("--hue", String([...word].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7)));
@@ -119,10 +130,18 @@ function button(name: IconName, label: string, act: () => void, destructive = fa
   return control;
 }
 
-function showEndpointField(): void {
+function showProviderFields(): void {
   const compatible = provider.value === "openai-compatible";
   for (const field of document.querySelectorAll<HTMLElement>(".compatible-only")) field.hidden = !compatible;
   endpoint.required = compatible;
+  const hugging = provider.value === "huggingface";
+  if (hugging) {
+    modelName.setAttribute("list", "offered-models");
+    askForOffered();
+  } else modelName.removeAttribute("list");
+  modelName.placeholder = hugging ? "Qwen/Qwen3.5-9B" : "gpt-6.2-sol";
+  element("model-name-hint").textContent = hugging ? "Type to search the models Hugging Face hosts" : "As the provider lists it";
+  element("api-key-label").textContent = hugging ? "Hugging Face token" : "API key";
 }
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {

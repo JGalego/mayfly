@@ -47,6 +47,14 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(calls.slice(-2), ["add provider Google", "remove provider google"]);
   });
 
+  it("tells the page the models Hugging Face hosts, for the form to suggest", async () => {
+    const { handle, posted } = setUp({ apps: [lunch] });
+
+    await handle({ type: "offered-models" });
+
+    assert.deepEqual(posted.at(-1), { type: "offered-models", ids: ["Qwen/Qwen3.5-9B"] });
+  });
+
   it("takes a provider only with every part as text", async () => {
     const { handle, calls } = setUp({ apps: [lunch] });
 
@@ -1404,6 +1412,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       save: async (endpoint, key) => void (savedKeys.push([endpoint, key]), keys.add(endpoint)),
       delete: async (endpoint) => void keys.delete(endpoint),
     },
+    hostedModels: async () => ["Qwen/Qwen3.5-9B"],
     mail: {
       account: async () => account,
       save: async (next) => void (account = next),

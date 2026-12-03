@@ -2,6 +2,7 @@ import type { AppView, ServiceHealth, Written } from "../../../engine/engine.ts"
 import type { ModelCall, Turn } from "../../../engine/state.ts";
 import type { FromUi, ToUi, Upload, Work } from "../messages.ts";
 import type { Examination } from "../doctor.ts";
+import { keyOf } from "../settings.ts";
 import type { ModelView } from "../messages.ts";
 import { focusKeys, h, keepingFocus } from "./dom.ts";
 import { changes, codeView } from "./code.ts";
@@ -25,7 +26,7 @@ import { logViewer } from "./logs.ts";
 import { historyView, versionPanel } from "./history.ts";
 import { addIcons, icon } from "./icons.ts";
 import { renderStatusbar, setUpStatusbar } from "./statusbar.ts";
-import { openForm, renderModels, savedModel, setUpModels } from "./models.ts";
+import { offerModels, openForm, renderModels, savedModel, setUpModels } from "./models.ts";
 import { popover } from "./popover.ts";
 import { passwordCard, PASSWORD_SHOWN_MS } from "./password-card.ts";
 import { hidePersonPassword, offerEmail, renderPeople, renderShare, savedPerson, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
@@ -331,6 +332,8 @@ function receive(message: ToUi): void {
       return followRename(message.from, message.to);
     case "notice":
       return showBanner(message.text, "notice");
+    case "offered-models":
+      return offerModels(message.ids);
     case "offer-email":
       return offerEmail(message, state?.mail?.from ?? null);
     case "password":
@@ -940,10 +943,10 @@ function renderChat(state: State, app: AppView | undefined): void {
   for (const tab of element("app-tabs").querySelectorAll("button")) tab.disabled = removing;
   const failure = failed !== undefined && failed.app === (app?.name ?? null) && working === null ? [turn("mayfly", h("p", "failure", failed.text), SPEAKING)] : [];
   element("welcome").hidden = app !== undefined || working !== null || failure.length > 0;
-  // A nudge, not a gate: OpenAI always wants a key, while a compatible endpoint, like a local model, may need none.
+  // A nudge, not a gate: OpenAI and Hugging Face always want a key, while a compatible endpoint, like a local model, may need none.
   const model = activeModel(state, app);
-  element("key-hint").hidden = app !== undefined || model?.provider !== "openai" || model.hasApiKey;
-  element("key-hint-text").textContent = `${model?.label ?? "This model"} needs an API key`;
+  element("key-hint").hidden = app !== undefined || model === undefined || model.provider === "openai-compatible" || model.hasApiKey;
+  element("key-hint-text").textContent = model === undefined ? "" : `${model.label} needs ${keyOf(model)}`;
   const showing = showingFor(state);
   const said = app?.conversation ?? [];
   // The turns are built again only when what they show changes: not on each step of the work, which only the last turns show.

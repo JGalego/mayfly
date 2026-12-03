@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { dexIdentity } from "../../adapters/dex/dex-identity.ts";
+import { hostedModels } from "../../adapters/huggingface/hosted.ts";
 import { readJson, writeJson } from "../../adapters/json-file/json-file.ts";
 import { jsonFileStore } from "../../adapters/json-file/json-file-store.ts";
 import { fileStore } from "../../adapters/files/file-store.ts";
@@ -185,6 +186,7 @@ async function controllerPorts(context: api.ExtensionContext, { engine, keys, mo
     },
     phonePage,
     keys,
+    hostedModels,
     mail: mailAccount(context.secrets, logo),
     place: "computer",
   };
