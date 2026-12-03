@@ -36,7 +36,7 @@ Describe what you need. Mayfly builds a small web app and runs it in Podman on y
 ### Prerequisites
 
 - [Podman Desktop](https://podman-desktop.io/) with Podman 5 or later running.
-- [OpenAI](https://platform.openai.com/api-keys), [Hugging Face](https://huggingface.co/settings/tokens) or another OpenAI-compatible provider.
+- A model: from [OpenAI](https://platform.openai.com/api-keys), [Hugging Face](https://huggingface.co/settings/tokens) or another OpenAI-compatible provider, or [one Mayfly runs on your computer](#run-a-model-on-your-computer).
 
 ### Steps
 
@@ -46,6 +46,12 @@ Describe what you need. Mayfly builds a small web app and runs it in Podman on y
 4. Ask for changes in the app's conversation. A successful update replaces the previous version at the same address. Type `/` for commands: `/ask` a question without changing the app, `/fix` the errors it logged, `/retry` your last request, `/undo` the last deploy, `/start` it again after it stopped, or switch its `/model`, `/rename` it or `/remove` it.
 
 The status bar shows app status and token usage. **Settings → General → Enable developer mode** adds the code, available model reasoning, version history, logs and usage reports. You can save an edit from any version without deploying it, or deploy a version that passed its trial.
+
+### Run a model on your computer
+
+In **Settings → Models**, add a model, choose **Hugging Face** and set **Runs** to **On this computer**. Name a repository that has GGUF files, or take a suggested one, and pick one of the files that fit. Mayfly downloads it at a fixed revision, checks its SHA-256 and runs it with [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server in Podman, so your requests stay on your computer. Only repositories open to everyone work, and each has a licence of its own.
+
+Mayfly offers the files that fit Podman's memory with 2 GB to spare. On macOS and Windows that is the Podman machine's memory, and a machine with 2 GB fits none, so give it more: in `.wslconfig` for a WSL machine, or with `podman machine set --memory` for another. The model runs on the processor, not a graphics card, so expect it to be much slower than a hosted one. A small model may also fail to write an app that passes its trial.
 
 ### Open apps from your phone
 
@@ -79,7 +85,7 @@ Mayfly sends these emails from your mail account once you add it under **Setting
 
 Each person has a sign-in group of their own. Each app lets in only yours and those of the people it's shared with, which you choose in the app. Taking someone off an app, removing them, or resetting their password restarts the apps involved and ends their sessions there. You stay signed in to your apps. Adding, removing or resetting someone makes everyone type their password once more at their next sign-in. Apps see who is signed in, so an app can treat you and others differently.
 
-To remove Mayfly, turn off phone access, so Tailscale stops serving this computer's apps and the phone page, then `/remove` each app, which takes its pod, images and data with it, and uninstall the extension. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex and oauth2-proxy images stay under **Images** until you remove them.
+To remove Mayfly, turn off phone access, so Tailscale stops serving this computer's apps and the phone page, then `/remove` each app, which takes its pod, images and data with it, remove each model that runs on your computer in **Settings → Models**, which deletes its file (make another the default first), and uninstall the extension. Sign-in and Mayfly's Podman network go with the last app. The runtime, Dex, oauth2-proxy and llama.cpp images stay under **Images** until you remove them.
 
 ## Why Mayfly?
 
@@ -102,6 +108,8 @@ An app keeps data in the runtime's store, as JSON records by key in SQLite, on a
 [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/) handles sign-in, checks the OIDC `groups` claim against the app's allowed roles and forwards identity in headers. It keeps the browser's cookies from the app, since browsers send every app on a host the cookies of all the others. [Dex](https://dexidp.io/) provides local OIDC. The app's port is not published; the proxy's is, on loopback only.
 
 Mayfly deploys an OCI image and Kubernetes objects with `podman kube play`. Containers run as non-root with a read-only root filesystem, CPU and memory limits and no Linux capabilities, except `NET_BIND_SERVICE` for the proxy. Apart from scratch space in memory, the one place an app can write is its data volume. The proxy's ConfigMap sets the identity provider and allowed roles; credentials live in a Secret.
+
+A model Mayfly runs itself is one more pod, held to the same, off the apps' network and published on loopback only, with its model's file mounted read-only. It answers only to a key Mayfly makes anew each time it starts it.
 
 ## The runtime image
 

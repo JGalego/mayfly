@@ -10,6 +10,7 @@ const ON_A_POND: Readonly<Record<string, string>> = {
   "pair-owner": "Pair a device",
   "pairing-hint": "Scan it with the device's camera within 5 minutes",
   "api-key-hint": "Kept on this Pond and sent only to this endpoint",
+  "runs-here": "On this Pond",
   "mail-password-hint": "An app password kept on this Pond and sent only to this server",
   "share-tailscale": "Share this Pond in Tailscale",
   "tailscale-hint": "Each person needs this Pond shared with them in Tailscale",

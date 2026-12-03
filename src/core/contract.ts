@@ -28,3 +28,5 @@ export const DATA_COPY = [NODE, "/app/runtime/data-copy.ts"];
 export const DATA_EXPORT = [NODE, "/app/runtime/data-export.ts"];
 /** The runtime's import of such an export, from stdin, into the records in a folder. It runs none of the app's code. */
 export const DATA_IMPORT = [NODE, "/app/runtime/data-import.ts"];
+/** The runtime's download of a model's file into a folder, checked against its size and checksum. It runs none of an app's code. */
+export const MODEL_FETCH = [NODE, "/app/runtime/model-fetch.ts"];

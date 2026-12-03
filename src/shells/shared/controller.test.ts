@@ -47,6 +47,20 @@ describe("the Mayfly panel's controller", () => {
     assert.deepEqual(calls.slice(-2), ["add provider Google", "remove provider google"]);
   });
 
+  it("offers a repository's files, saves the one chosen to run here, and downloads it", async () => {
+    const { handle, posted, calls } = setUp({ apps: [lunch] });
+
+    await handle({ type: "model-files", repo: " owner/model " });
+    const offered = posted.at(-1);
+    await handle({ type: "save-model", model: { id: "", provider: "local", baseUrl: "", model: "owner/model" }, apiKey: "", path: "model.gguf" });
+    const saved = stateOf(posted.at(-1))?.models.at(-1);
+    await handle({ type: "fetch-model", id: saved?.id ?? "" });
+
+    assert.deepEqual(offered, { type: "model-files", repo: "owner/model", files: [{ path: "model.gguf", size: 2e9, fits: true }] });
+    assert.equal(saved?.label, "Local · model");
+    assert.deepEqual(calls.slice(-2), ["download model.gguf", "download model.gguf"]);
+  });
+
   it("tells the page the models Hugging Face hosts, for the form to suggest", async () => {
     const { handle, posted } = setUp({ apps: [lunch] });
 
@@ -1413,6 +1427,15 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
       delete: async (endpoint) => void keys.delete(endpoint),
     },
     hostedModels: async () => ["Qwen/Qwen3.5-9B"],
+    local: {
+      offer: async (repo) => ({ repo, files: [{ path: "model.gguf", size: 2e9, fits: true }] }),
+      pin: async (repo, path) => ({ repo, path, revision: "a".repeat(40), size: 2e9, sha256: "b".repeat(64) }),
+      download: async (file) => void calls.push(`download ${file.path}`),
+      downloading: () => undefined,
+      serve: async () => ({ baseUrl: "http://127.0.0.1:18090/v1", apiKey: "k" }),
+      forget: async (file) => void calls.push(`forget ${file.path}`),
+      watch: () => {},
+    },
     mail: {
       account: async () => account,
       save: async (next) => void (account = next),

@@ -4,12 +4,13 @@ import type { ModelCall } from "../../engine/state.ts";
 import type { Step } from "../../engine/step.ts";
 import type { Usage } from "../../engine/usage.ts";
 import type { Examination } from "./doctor.ts";
+import type { Download, Offer } from "./local-models.ts";
 import type { MailAccountView } from "./mail-account.ts";
 import type { AlertsView, AlertSubscription, BackupInput, BackupView, PondView } from "./pond-status.ts";
 import type { ModelSetting } from "./settings.ts";
 
-/** A model as the page shows it: its settings, its name, and whether its key is saved. Never the key. */
-export type ModelView = ModelSetting & { readonly label: string; readonly hasApiKey: boolean };
+/** A model as the page shows it: its settings, its name, whether its key is saved, never the key, and for one Mayfly runs itself, its download until it is here. */
+export type ModelView = ModelSetting & { readonly label: string; readonly hasApiKey: boolean; readonly download?: Download };
 
 /** A request in a conversation. An app of null starts a new app. */
 export interface Work {
@@ -58,7 +59,12 @@ export type FromUi =
   | { readonly type: "copy"; readonly what: "email" | "password" }
   /** Shows a password in the page, for typing it on another device: the owner's, or that of the person named. */
   | { readonly type: "show-password"; readonly email?: string }
-  | { readonly type: "save-model"; readonly model: ModelSetting; readonly apiKey: string }
+  /** With a model Mayfly is to run itself, the path of the file chosen. */
+  | { readonly type: "save-model"; readonly model: ModelSetting; readonly apiKey: string; readonly path?: string }
+  /** Tries again to download the file of a model Mayfly runs itself. */
+  | { readonly type: "fetch-model"; readonly id: string }
+  /** The files of a repository, to choose the one to run here. */
+  | { readonly type: "model-files"; readonly repo: string }
   | { readonly type: "remove-model"; readonly id: string }
   /** The models Hugging Face hosts, for the form to choose from. */
   | { readonly type: "offered-models" }
@@ -192,6 +198,7 @@ export type ToUi =
   | { readonly type: "activity"; readonly entries: readonly Activity[] }
   | { readonly type: "logs"; readonly pod: string; readonly container: string; readonly lines: readonly string[] }
   | { readonly type: "offered-models"; readonly ids: readonly string[] }
+  | ({ readonly type: "model-files" } & Offer)
   | { readonly type: "code"; readonly app: string; readonly version: string; readonly routes: string; readonly thinking: string }
   | { readonly type: "notice"; readonly text: string }
   /** A form's save went through, so the page can close it: until then it keeps what was typed. */

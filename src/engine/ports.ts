@@ -1,5 +1,6 @@
 import type { SignInSettings } from "../core/sign-out.ts";
 import type { KubeObject } from "../core/kube.ts";
+import type { ModelFile } from "../core/model-file.ts";
 import type { App, State } from "./state.ts";
 import type { Usage } from "./usage.ts";
 
@@ -126,6 +127,24 @@ export interface ModelProvider {
   readonly provider: string;
   /** The model's reply to a conversation, under a system prompt, and what it cost. It stops when the signal says to. */
   complete(system: string, messages: readonly Message[], listener?: Listener, signal?: AbortSignal): Promise<Completion>;
+}
+
+/** Where a model Mayfly runs itself answers, and the key it asks for. */
+export interface Served {
+  readonly baseUrl: string;
+  readonly apiKey: string;
+}
+
+/** Keeps models' files, and runs one of them at a time. */
+export interface ModelHost {
+  /** Downloads a model's file from an address, with what it takes to run it, unless they are here, telling how many bytes have arrived. */
+  fetch(file: ModelFile, url: string, tell: (received: number) => void, signal: AbortSignal): Promise<void>;
+  /** Runs this model in place of any other, unless it runs already, and answers once it is ready. */
+  serve(file: ModelFile, signal?: AbortSignal): Promise<Served>;
+  /** Removes a model's file, stopping the model first if it runs. */
+  forget(file: ModelFile): Promise<void>;
+  /** The memory of the machine the models run on, in bytes. */
+  memory(): Promise<number>;
 }
 
 /**

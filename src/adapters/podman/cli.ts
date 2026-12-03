@@ -20,15 +20,28 @@ export interface Result {
   readonly stderr: string;
 }
 
-/** Runs podman and reports how it went, without throwing. */
-export function run(args: readonly string[], input = "", timeoutMs = TIMEOUT_MS): Promise<Result> {
+/** What to watch a run of podman with: each line it prints as it comes, and a signal that stops it. */
+export interface Watch {
+  readonly line?: (line: string) => void;
+  readonly signal?: AbortSignal;
+}
+
+/** Runs podman and reports how it went, without throwing, unless a signal stops it. */
+export function run(args: readonly string[], input = "", timeoutMs = TIMEOUT_MS, { line, signal: stop }: Watch = {}): Promise<Result> {
   return new Promise((resolve, reject) => {
     const env = withInstallDirs(process.env, process.platform);
-    const child = spawn("podman", args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn("podman", args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, killSignal: "SIGKILL", ...(stop === undefined ? {} : { signal: stop }) });
     let stdout = "";
     let stderr = "";
     // Decoded as a stream, so a character split across two chunks stays whole.
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    let partial = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      stdout += chunk;
+      if (line === undefined) return;
+      const lines = (partial + chunk).split("\n");
+      partial = lines.pop() ?? "";
+      lines.forEach(line);
+    });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
     // Killed outright: Podman passes a gentler signal on to the container, which may never act on it.
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);

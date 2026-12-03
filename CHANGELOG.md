@@ -5,6 +5,7 @@
 ### New
 
 - **Hugging Face** is a provider: add a token and pick one of the models it hosts.
+- A model can run **on your computer**: pick a file from Hugging Face, and Mayfly downloads it, checks it and runs it in Podman with llama.cpp.
 
 ## 0.4.0
 

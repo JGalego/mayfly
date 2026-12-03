@@ -6,11 +6,12 @@ import { onPhone } from "../../core/phone.ts";
 import type { Examination } from "./doctor.ts";
 import { mailto, newPasswordMail, sharedMail, welcomeMail, type Mail } from "./invitations.ts";
 import { mailAccountView, outgoing, readMailAccount, saveMailAccount, type MailAccountView, type MailPorts } from "./mail-account.ts";
+import type { LocalModels } from "./local-models.ts";
 import type { Activity, FromUi, MailAbout, Progress, ToUi, Upload, Work } from "./messages.ts";
 import { makeDefault, modelViews, readModel, removeModel, saveModel } from "./model-settings.ts";
 import { phonePageUrl } from "./phone-creation.ts";
 import type { BackupInput, PondPorts } from "./pond-status.ts";
-import type { Models, ModelSetting } from "./settings.ts";
+import { fileOf, type Models, type ModelSetting } from "./settings.ts";
 
 const MAX_REQUEST = 2000;
 // Up to eight public keys, the longest of which, a 4096-bit RSA key, is about 750 characters.
@@ -56,6 +57,8 @@ export interface ControllerPorts {
   readonly mail: MailPorts["mail"];
   /** The models Hugging Face hosts. */
   readonly hostedModels: () => Promise<readonly string[]>;
+  /** The models Mayfly runs itself. */
+  readonly local: LocalModels;
   /** Where Mayfly runs: on the person's computer, in Podman Desktop, or on a Pond, a box with no screen the owner reaches from their devices. */
   readonly place: "computer" | "pond";
   /** Shows a new recovery code to the owner's device that asked, and to no other. Only a Pond has one. */
@@ -73,6 +76,8 @@ export type Asker = "tab" | "phone";
 /** Handles what the page asks for. The page is trusted with nothing: it names apps, never URLs, and sees no secret but a password the person asks to see. */
 export function createController(ports: ControllerPorts): (message: unknown, from?: Asker) => Promise<void> {
   const session: Session = { ...ports, working: null, draftDue: false, activity: [], focused: true, phoneTrouble: null, podmanSilent: null };
+  // A download shows on its model's card as it goes. The page may have closed, and asks for the state when it opens again.
+  ports.local.watch(() => void showState(session).catch(() => undefined));
   return async (message, from = "tab") => {
     const request = readRequest(message);
     if (request === undefined) return;
@@ -105,7 +110,11 @@ async function handle(request: FromUi, session: Session, from: Asker): Promise<u
       if (request.email !== undefined) return session.post({ type: "password", email: request.email, password: (await session.engine.person(request.email)).password });
       return session.post({ type: "password", password: (await session.engine.owner()).password });
     case "save-model":
-      return settle(saveModel(request.model, request.apiKey.trim(), session), session, "Saved", "model");
+      return settle(saveModel(request.model, request.apiKey.trim(), session, request.path), session, "Saved", "model");
+    case "fetch-model":
+      return fetchModel(request.id, session);
+    case "model-files":
+      return session.post({ type: "model-files", ...(await session.local.offer(request.repo.trim())) });
     case "remove-model":
       return settle(removeModel(request.id, session), session);
     case "default-model":
@@ -259,6 +268,12 @@ async function send(work: Work, session: Session, from: Asker): Promise<void> {
   await session.post({ type: "created", name: app.name });
   // Opened for the person at the computer only: a lost phone could otherwise have a page it asked for open with the owner's sign-in.
   if (app.head !== null && from === "tab") await session.openExternal(app.url);
+}
+
+async function fetchModel(id: string, session: Session): Promise<void> {
+  const setting = session.settings.models().models.find((model) => model.id === id);
+  const file = setting === undefined ? undefined : fileOf(setting);
+  if (file !== undefined) void session.local.download(file);
 }
 
 async function useModel(app: string, model: string, session: Session): Promise<void> {
@@ -704,7 +719,7 @@ function readRequest(message: unknown): FromUi | undefined {
   const named = fields.type === "rename" ? NAMED.filter((key) => key !== "name") : NAMED;
   if (named.some((key) => typeof fields[key] === "string" && fields[key].length > MAX_NAME)) return undefined;
   if (typeof fields.name === "string" && fields.name.length > MAX_REQUEST) return undefined;
-  const { type, app, request, question, name, apiKey, on, version, what, from, routes, message: words, model, id, pod, container, starred, email, url, files, shared, about, account, password } = fields;
+  const { type, app, request, question, name, apiKey, on, version, what, from, routes, message: words, model, id, pod, container, starred, email, url, files, shared, about, account, password, path, repo } = fields;
   switch (type) {
     case "new-password": {
       if ((email !== undefined && typeof email !== "string") || (password !== undefined && typeof password !== "string")) return undefined;
@@ -760,6 +775,7 @@ function readRequest(message: unknown): FromUi | undefined {
       return typeof email === "string" ? { type, email } : undefined;
     case "remove-model":
     case "default-model":
+    case "fetch-model":
       return typeof id === "string" ? { type, id } : undefined;
     case "open":
     case "remove":
@@ -831,13 +847,21 @@ function readRequest(message: unknown): FromUi | undefined {
       return typeof app === "string" && typeof version === "string" ? { type, app, version } : undefined;
     case "offered-models":
       return { type };
+    case "model-files":
+      return isShort(repo) ? { type, repo } : undefined;
     case "save-model": {
       const setting: ModelSetting | undefined = readModel(model);
-      return setting !== undefined && typeof apiKey === "string" ? { type, model: setting, apiKey } : undefined;
+      const fine = setting !== undefined && typeof apiKey === "string" && (path === undefined || isShort(path));
+      return fine ? { type, model: setting, apiKey, ...(path === undefined ? {} : { path: path as string }) } : undefined;
     }
     default:
       return undefined;
   }
+}
+
+// A repository's name or a file's path, neither of which is longer.
+function isShort(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 300;
 }
 
 // More than the engine takes, so a page that sends too many hears why, rather than nothing.

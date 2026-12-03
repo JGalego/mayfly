@@ -2,7 +2,7 @@ import type { AppView, ServiceHealth, Written } from "../../../engine/engine.ts"
 import type { ModelCall, Turn } from "../../../engine/state.ts";
 import type { FromUi, ToUi, Upload, Work } from "../messages.ts";
 import type { Examination } from "../doctor.ts";
-import { keyOf } from "../settings.ts";
+import { keyOf, needsKey } from "../settings.ts";
 import type { ModelView } from "../messages.ts";
 import { focusKeys, h, keepingFocus } from "./dom.ts";
 import { changes, codeView } from "./code.ts";
@@ -26,7 +26,7 @@ import { logViewer } from "./logs.ts";
 import { historyView, versionPanel } from "./history.ts";
 import { addIcons, icon } from "./icons.ts";
 import { renderStatusbar, setUpStatusbar } from "./statusbar.ts";
-import { offerModels, openForm, renderModels, savedModel, setUpModels } from "./models.ts";
+import { noFiles, offerFiles, offerModels, openForm, renderModels, savedModel, setUpModels } from "./models.ts";
 import { popover } from "./popover.ts";
 import { passwordCard, PASSWORD_SHOWN_MS } from "./password-card.ts";
 import { hidePersonPassword, offerEmail, renderPeople, renderShare, savedPerson, settleSharing, setUpPeople, showPersonPassword } from "./people.ts";
@@ -334,6 +334,8 @@ function receive(message: ToUi): void {
       return showBanner(message.text, "notice");
     case "offered-models":
       return offerModels(message.ids);
+    case "model-files":
+      return offerFiles(message);
     case "offer-email":
       return offerEmail(message, state?.mail?.from ?? null);
     case "password":
@@ -342,6 +344,7 @@ function receive(message: ToUi): void {
       return showPersonPassword(message.email ?? state?.owner ?? "", message.password);
     case "error":
       savedModel(false);
+      noFiles();
       savedMail(false);
       savedProvider(false);
       pondFailed();
@@ -945,7 +948,7 @@ function renderChat(state: State, app: AppView | undefined): void {
   element("welcome").hidden = app !== undefined || working !== null || failure.length > 0;
   // A nudge, not a gate: OpenAI and Hugging Face always want a key, while a compatible endpoint, like a local model, may need none.
   const model = activeModel(state, app);
-  element("key-hint").hidden = app !== undefined || model === undefined || model.provider === "openai-compatible" || model.hasApiKey;
+  element("key-hint").hidden = app !== undefined || model === undefined || !needsKey(model) || model.hasApiKey;
   element("key-hint-text").textContent = model === undefined ? "" : `${model.label} needs ${keyOf(model)}`;
   const showing = showingFor(state);
   const said = app?.conversation ?? [];

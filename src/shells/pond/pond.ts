@@ -17,7 +17,10 @@ import { createController, type ControllerPorts } from "../shared/controller.ts"
 import { examine } from "../shared/doctor.ts";
 import { LOGO } from "../shared/mail-html.ts";
 import type { FromUi } from "../shared/messages.ts";
+import type { LocalModels } from "../shared/local-models.ts";
 import { configuredModel, probe } from "../shared/model-provider.ts";
+import { downloadModels } from "../shared/model-settings.ts";
+import { modelsHere } from "../shared/models-here.ts";
 import { openPages } from "../shared/pages.ts";
 import { phoneCreation, phonePageUrl } from "../shared/phone-creation.ts";
 import { pageFiles, startPhoneServer, type PhoneServer } from "../shared/phone-server.ts";
@@ -55,12 +58,13 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
   const settings = await settingsFile(join(data, "settings.json"));
   const phoneNetwork = tailscaleNetwork();
   const store = jsonFileStore(join(data, "state.json"));
+  const local = modelsHere();
   const engine = createEngine({
     store,
     deployer: podmanDeployer,
     observer: podmanObserver,
     identity: dexIdentity(await readFile(join(folder, "logo.svg"), "utf8")),
-    models: (id) => configuredModel(modelFor(settings.models(), id), secrets.keys),
+    models: (id) => configuredModel(modelFor(settings.models(), id), secrets.keys, local),
     builder: podmanBuilder(RUNTIME_IMAGE),
     data: podmanData(RUNTIME_IMAGE),
     files: fileStore(join(data, "files")),
@@ -75,6 +79,8 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
       const brought = await engine.restoreAll(backup.state, backup.records);
       await secrets.restore(backup.secrets);
       await settings.restore(backup.settings);
+      // Their files aren't in a backup: a restored Pond downloads them again.
+      downloadModels(settings.models(), local);
       return brought;
     },
   });
@@ -112,7 +118,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
     },
     network: { serve: (port, to) => engine.openDoor(port, to), stop: (port) => engine.closeDoor(port) },
   });
-  const controller = createController(await controllerPorts({ engine, secrets, settings, phoneNetwork, page, pond, tell: () => server }, pages.post, folder));
+  const controller = createController(await controllerPorts({ engine, secrets, settings, local, phoneNetwork, page, pond, tell: () => server }, pages.post, folder));
   // Every device is the owner's: who asked only decides whether a new app opens in Mayfly's tab, which a Pond hasn't.
   const handle = (message: unknown): Promise<void> => {
     const { type, owner } = (message ?? {}) as { type?: unknown; owner?: unknown };
@@ -143,6 +149,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
   await engine.clearLeftovers().catch(() => undefined);
   await runAgainIfUpdated(join(data, "apps-ran-with.json"), version, controller);
   await controller({ type: "start-stopped" });
+  downloadModels(settings.models(), local);
   const watch = keepWatch(alerts);
   return {
     async stop() {
@@ -206,6 +213,7 @@ interface Services {
   readonly engine: Engine;
   readonly secrets: SecretsFile;
   readonly settings: SettingsFile;
+  readonly local: LocalModels;
   readonly phoneNetwork: PhoneNetwork;
   readonly pond: PondPorts;
   readonly page: { start(): Promise<void> };
@@ -213,7 +221,7 @@ interface Services {
   readonly tell: () => PhoneServer | undefined;
 }
 
-async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, pond, tell }: Services, post: ControllerPorts["post"], folder: string): Promise<ControllerPorts> {
+async function controllerPorts({ engine, secrets, settings, local, phoneNetwork, page, pond, tell }: Services, post: ControllerPorts["post"], folder: string): Promise<ControllerPorts> {
   const icon = await readFile(join(folder, "icon.png"));
   return {
     engine,
@@ -229,7 +237,7 @@ async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, 
           podman: versions,
           runtimeReady: () => imageExists(RUNTIME_IMAGE),
           signIn: async () => (await engine.health()).find((service) => service.kind === "sign-in")?.containers.map((container) => container.state) ?? [],
-          models: () => Promise.all(settings.models().models.map((setting) => probe(setting, secrets.keys))),
+          models: () => Promise.all(settings.models().models.map((setting) => probe(setting, secrets.keys, local))),
           phoneHost: () => engine.phoneAccess(),
           phoneNetwork: () => phoneNetwork.status(),
           strayVolumes: () => engine.strayVolumes(),
@@ -251,6 +259,7 @@ async function controllerPorts({ engine, secrets, settings, phoneNetwork, page, 
     phonePage: { start: () => page.start(), stop: async () => undefined },
     keys: secrets.keys,
     hostedModels,
+    local,
     mail: { ...secrets.mail, verify, send: (account, message) => send(account, { ...message, images: [{ ...LOGO, content: icon }] }) },
     place: "pond",
     showRecoveryCode: async (code) => tell()?.tell({ type: "recovery-code", code }),

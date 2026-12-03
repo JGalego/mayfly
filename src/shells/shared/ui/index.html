@@ -350,19 +350,29 @@
               <label for="provider">Provider</label>
               <select id="provider" aria-describedby="provider-hint"></select>
               <p id="provider-hint" class="hint">OpenAI or Hugging Face or any service with an OpenAI-compatible API</p>
+              <label for="runs" class="hugging-only">Runs</label>
+              <select id="runs" class="hugging-only" aria-describedby="runs-hint">
+                <option value="huggingface">Hosted by Hugging Face</option>
+                <option id="runs-here" value="local">On this computer</option>
+              </select>
+              <p id="runs-hint" class="hint hugging-only"></p>
               <label for="endpoint" class="compatible-only">Endpoint</label>
               <input id="endpoint" class="compatible-only" type="url" placeholder="http://localhost:11434/v1" aria-describedby="endpoint-hint">
               <p id="endpoint-hint" class="hint compatible-only">The API's base URL</p>
               <label for="model-name">Model</label>
               <input id="model-name" type="text" maxlength="200" required placeholder="gpt-6.2-sol" aria-describedby="model-name-hint">
               <datalist id="offered-models"></datalist>
+              <datalist id="suggested-models"></datalist>
               <p id="model-name-hint" class="hint">As the provider lists it</p>
+              <label for="model-file" class="local-only">File</label>
+              <select id="model-file" class="local-only" aria-describedby="model-file-hint"></select>
+              <p id="model-file-hint" class="hint local-only"></p>
               <label for="model-called">Name</label>
               <input id="model-called" type="text" maxlength="40" autocomplete="off" placeholder="Optional" aria-describedby="model-called-hint">
               <p id="model-called-hint" class="hint">What Mayfly calls it instead of its provider and model</p>
-              <label id="api-key-label" for="api-key">API key</label>
-              <input id="api-key" type="password" autocomplete="off" aria-describedby="api-key-hint">
-              <p id="api-key-hint" class="hint">Kept in Podman Desktop's secret storage and sent only to this endpoint</p>
+              <label id="api-key-label" for="api-key" class="keyed-only">API key</label>
+              <input id="api-key" class="keyed-only" type="password" autocomplete="off" aria-describedby="api-key-hint">
+              <p id="api-key-hint" class="hint keyed-only">Kept in Podman Desktop's secret storage and sent only to this endpoint</p>
               <div class="editor-actions">
                 <button id="cancel-model" class="quiet-button" type="button" data-icon="close">Cancel</button>
                 <button class="primary" type="submit" data-icon="check">Save</button>

@@ -5,10 +5,22 @@ import { FIRST_MODELS, type Models, type ModelSetting } from "./settings.ts";
 
 const GROQ: ModelSetting = { id: "groq", provider: "openai-compatible", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b" };
 
-function ports(models: Models = { ...FIRST_MODELS, models: [...FIRST_MODELS.models, GROQ] }): ModelPorts & { saved(): Models; deleted: string[] } {
+function ports(models: Models = { ...FIRST_MODELS, models: [...FIRST_MODELS.models, GROQ] }): ModelPorts & { saved(): Models; deleted: string[]; asked: string[] } {
   let current = models;
   const deleted: string[] = [];
+  const asked: string[] = [];
   return {
+    local: {
+      pin: async (repo, path) => {
+        asked.push(`pin ${repo} ${path}`);
+        if (path === "huge.gguf") throw new Error("`huge.gguf` is too big for this machine's memory");
+        return { repo, path, revision: "a".repeat(40), size: 2e9, sha256: path === "other.gguf" ? "c".repeat(64) : "b".repeat(64) };
+      },
+      download: async (file) => void asked.push(`download ${file.path}`),
+      downloading: () => undefined,
+      forget: async (file) => void asked.push(`forget ${file.path}`),
+    },
+    asked,
     settings: { models: () => current, saveModels: async (next) => void (current = next) },
     keys: { has: async () => true, save: async () => {}, delete: async (endpoint) => void deleted.push(endpoint) },
     saved: () => current,
@@ -82,5 +94,78 @@ describe("a model's name", () => {
     assert.deepEqual(readModel({ ...GROQ, name: "Groq" }), { ...GROQ, name: "Groq" });
     assert.deepEqual(readModel(GROQ), GROQ);
     assert.equal(readModel({ ...GROQ, name: 7 }), undefined);
+  });
+});
+
+const HERE: ModelSetting = { id: "", provider: "local", baseUrl: "", model: "owner/model" };
+
+describe("a model Mayfly runs itself", () => {
+  it("is saved with the file chosen as Mayfly pins it, and starts downloading", async () => {
+    const store = ports();
+
+    assert.equal(await saveModel(HERE, "", store, "model.gguf"), undefined);
+
+    assert.deepEqual(store.saved().models.at(-1)?.file, { path: "model.gguf", revision: "a".repeat(40), size: 2e9, sha256: "b".repeat(64) });
+    assert.deepEqual(store.asked, ["pin owner/model model.gguf", "download model.gguf"]);
+  });
+
+  it("keeps its pin when saved again with the same file, as to rename it", async () => {
+    const store = ports();
+    await saveModel(HERE, "", store, "model.gguf");
+    const id = store.saved().models.at(-1)?.id ?? "";
+    store.asked.length = 0;
+
+    await saveModel({ ...HERE, id, name: "Home" }, "", store, "model.gguf");
+
+    assert.deepEqual(store.asked, ["download model.gguf"]);
+    assert.equal(store.saved().models.at(-1)?.name, "Home");
+  });
+
+  it("removes the file it leaves behind when another is chosen, and its own when removed", async () => {
+    const store = ports();
+    await saveModel(HERE, "", store, "model.gguf");
+    const id = store.saved().models.at(-1)?.id ?? "";
+    store.asked.length = 0;
+
+    await saveModel({ ...HERE, id }, "", store, "other.gguf");
+    await removeModel(id, store);
+
+    assert.deepEqual(store.asked, ["pin owner/model other.gguf", "forget model.gguf", "download other.gguf", "forget other.gguf"]);
+  });
+
+  it("keeps a file two models share until both are gone", async () => {
+    const store = ports();
+    await saveModel(HERE, "", store, "model.gguf");
+    await saveModel({ ...HERE, name: "Again" }, "", store, "model.gguf");
+    const [first, second] = store.saved().models.slice(-2);
+    store.asked.length = 0;
+
+    await removeModel(first?.id ?? "", store);
+    await removeModel(second?.id ?? "", store);
+
+    assert.deepEqual(store.asked, ["forget model.gguf"]);
+  });
+
+  it("isn't saved without a file, or with one the machine can't run", async () => {
+    const store = ports();
+
+    assert.equal(await saveModel(HERE, "", store), "Choose a file to download");
+    assert.equal(await saveModel(HERE, "", store, "huge.gguf"), "`huge.gguf` is too big for this machine's memory");
+    assert.equal(store.saved().models.length, 2);
+  });
+
+  it("takes no file from the page, which only says which one", () => {
+    const sent = { ...HERE, file: { path: "model.gguf", revision: "x", size: 1, sha256: "y" } };
+
+    assert.deepEqual(readModel(sent), HERE);
+  });
+
+  it("keeps no key", async () => {
+    const store = ports();
+    const saved: string[] = [];
+
+    await saveModel(HERE, "hf_secret", { ...store, keys: { ...store.keys, save: async (endpoint) => void saved.push(endpoint) } }, "model.gguf");
+
+    assert.deepEqual(saved, []);
   });
 });

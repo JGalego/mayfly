@@ -16,10 +16,12 @@ import { createEngine, type Engine } from "../../engine/engine.ts";
 import type { PhoneNetwork } from "../../engine/ports.ts";
 import { createController, type ControllerPorts } from "../shared/controller.ts";
 import { examine } from "../shared/doctor.ts";
+import type { LocalModels } from "../shared/local-models.ts";
 import type { MailAccount } from "../shared/mail-account.ts";
 import { LOGO } from "../shared/mail-html.ts";
 import { configuredModel, probe, type KeyStore } from "../shared/model-provider.ts";
-import type { ModelPorts } from "../shared/model-settings.ts";
+import { downloadModels, type ModelPorts } from "../shared/model-settings.ts";
+import { modelsHere } from "../shared/models-here.ts";
 import { openPages } from "../shared/pages.ts";
 import { phoneCreation, type PhoneCreation } from "../shared/phone-creation.ts";
 import { pageFiles, startPhoneServer } from "../shared/phone-server.ts";
@@ -33,12 +35,13 @@ export async function activate(context: api.ExtensionContext): Promise<void> {
   const models = await modelStore(join(context.storagePath, "models.json"));
   const logo = await readFile(api.Uri.joinPath(context.extensionUri, "media", "logo.svg").fsPath, "utf8");
   const phoneNetwork = tailscaleNetwork();
+  const local = modelsHere();
   const engine = createEngine({
     store: jsonFileStore(join(context.storagePath, "state.json")),
     deployer: podmanDeployer,
     observer: podmanObserver,
     identity: dexIdentity(logo),
-    models: (id) => configuredModel(modelFor(models.models(), id), keys),
+    models: (id) => configuredModel(modelFor(models.models(), id), keys, local),
     builder: podmanBuilder(RUNTIME_IMAGE),
     data: podmanData(RUNTIME_IMAGE),
     files: fileStore(join(context.storagePath, "files")),
@@ -73,7 +76,7 @@ export async function activate(context: api.ExtensionContext): Promise<void> {
   });
   // Frees the page's port when Podman Desktop closes or reloads Mayfly.
   context.subscriptions.push({ dispose: () => void phonePage.close() });
-  const handle = createController(await controllerPorts(context, { engine, keys, models, phoneNetwork, phonePage }, pages.post, () => panel?.active === true));
+  const handle = createController(await controllerPorts(context, { engine, keys, models, local, phoneNetwork, phonePage }, pages.post, () => panel?.active === true));
   const show = async (): Promise<void> => {
     if (panel !== undefined) return panel.reveal();
     const opened = await openPanel(context);
@@ -91,7 +94,10 @@ export async function activate(context: api.ExtensionContext): Promise<void> {
     phonePage.start().catch((error: unknown) => api.window.showNotification({ title: "Mayfly", body: `The phone page didn't start: ${error instanceof Error ? error.message : String(error)}`, type: "error" }));
   }
   // Before any work: what work cut short left can hold an app's port.
-  whenPodmanAnswers(context, () => void engine.clearLeftovers().catch(() => undefined).then(() => startApps(context, handle)));
+  whenPodmanAnswers(context, () => {
+    downloadModels(models.models(), local);
+    void engine.clearLeftovers().catch(() => undefined).then(() => startApps(context, handle));
+  });
 }
 
 /** Runs the running apps again if Mayfly updated since they last ran, then starts the stopped ones if the person wants. */
@@ -139,12 +145,13 @@ interface Services {
   readonly engine: Engine;
   readonly keys: KeyStore;
   readonly models: ModelStore;
+  readonly local: LocalModels;
   readonly phoneNetwork: PhoneNetwork;
   readonly phonePage: PhoneCreation;
 }
 
 /** What the controller works with. Looking says whether the person has Mayfly's tab in front of them. */
-async function controllerPorts(context: api.ExtensionContext, { engine, keys, models, phoneNetwork, phonePage }: Services, post: ControllerPorts["post"], looking: () => boolean): Promise<ControllerPorts> {
+async function controllerPorts(context: api.ExtensionContext, { engine, keys, models, local, phoneNetwork, phonePage }: Services, post: ControllerPorts["post"], looking: () => boolean): Promise<ControllerPorts> {
   const logo = await readFile(api.Uri.joinPath(context.extensionUri, "icon.png").fsPath);
   return {
     engine,
@@ -167,7 +174,7 @@ async function controllerPorts(context: api.ExtensionContext, { engine, keys, mo
         podman: versions,
         runtimeReady: () => imageExists(RUNTIME_IMAGE),
         signIn: async () => (await engine.health()).find((service) => service.kind === "sign-in")?.containers.map((container) => container.state) ?? [],
-        models: () => Promise.all(models.models().models.map((setting) => probe(setting, keys))),
+        models: () => Promise.all(models.models().models.map((setting) => probe(setting, keys, local))),
         phoneHost: () => engine.phoneAccess(),
         phoneNetwork: () => phoneNetwork.status(),
         strayVolumes: () => engine.strayVolumes(),
@@ -187,6 +194,7 @@ async function controllerPorts(context: api.ExtensionContext, { engine, keys, mo
     phonePage,
     keys,
     hostedModels,
+    local,
     mail: mailAccount(context.secrets, logo),
     place: "computer",
   };

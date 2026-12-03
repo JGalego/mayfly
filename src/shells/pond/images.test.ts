@@ -4,7 +4,7 @@ import { imagesFile, PINNED_IMAGES } from "./images.ts";
 
 describe("the images a Pond pulls before it switches to this Mayfly", () => {
   it("are each pinned by digest, to a registry and a name, and listed once", () => {
-    assert.equal(PINNED_IMAGES.length, 3);
+    assert.equal(PINNED_IMAGES.length, 4);
     for (const image of PINNED_IMAGES) assert.match(image, /^[a-z0-9.-]+(?::[0-9]+)?(?:\/[a-z0-9._-]+)+(?::[\w.-]+)?@sha256:[0-9a-f]{64}$/, image);
     assert.equal(new Set(PINNED_IMAGES).size, PINNED_IMAGES.length);
   });
