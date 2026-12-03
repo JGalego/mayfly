@@ -126,6 +126,17 @@ describe("generateApp", () => {
     assert.match(String(repair?.[2]?.content ?? ""), /boom at start/);
   });
 
+  it("sends back code with a handler in an attribute without building it, though a trial with no records might pass it", async () => {
+    const blocked = 'name: notes\n```ts\nconst row = html`<li onclick="done()">`;\n```';
+    const { model, builder, conversations, built } = fakes([blocked, good], [passed]);
+
+    const { attempts } = await generateApp(newNotes, { model, builder });
+
+    assert.equal(built.length, 1);
+    assert.equal(attempts[0]?.routes, "const row = html`<li onclick=\"done()\">`;\n");
+    assert.match(String(conversations[1]?.messages[2]?.content ?? ""), /an onclick attribute/);
+  });
+
   it("tells the model when its reply is not in the expected format", async () => {
     const { model, builder, conversations, built } = fakes(["Sure! Here is an app.", good], [passed]);
 

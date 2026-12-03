@@ -1,3 +1,4 @@
+import { inlineHandlerProblem } from "../core/inline-handler.ts";
 import { dataVolumeName, SIGN_IN } from "../core/names.ts";
 import type { Builder, Listener, Message, ModelProvider, Trial } from "./ports.ts";
 import { changeFor, repairFor, requestFor, SYSTEM_PROMPT, withFiles } from "./prompt.ts";
@@ -108,6 +109,8 @@ function unusable(problem: string): Tried {
 
 async function tryCode(name: string, routes: string, data: string | null, builder: Builder, watch: Watcher): Promise<Outcome> {
   watch({ kind: "wrote", routes });
+  const blocked = inlineHandlerProblem(routes);
+  if (blocked !== null) return { problem: blocked, image: null };
   watch({ kind: "building" });
   const image = await builder.build(name, routes);
   watch({ kind: "trying" });

@@ -1,4 +1,5 @@
 import { HOME_PAGE_TIMEOUT_MS, SIGN_OUT_PATH } from "./contract.ts";
+import { HANDLER_ADVICE } from "./inline-handler.ts";
 
 /** What an app's home page answered, as the trial run saw it. */
 export interface HomePage {
@@ -21,7 +22,7 @@ export function homePageProblem({ status, type, body }: HomePage): string | null
   if (status !== 200 || !type.startsWith("text/html")) return `GET / answered ${status} ${type || "with no content type"}, not an HTML page.`;
   if (!SIGN_OUT_LINK.test(body)) return `The home page has no link to ${SIGN_OUT_PATH}, so people cannot sign out. Add a small "Sign out" link to it.`;
   const handler = HANDLER.exec(body)?.[1];
-  if (handler !== undefined) return `The home page has an ${handler.toLowerCase()} attribute, which the browser blocks. Attach handlers with addEventListener in the script that carries the nonce.`;
+  if (handler !== undefined) return `The home page has an ${handler.toLowerCase()} attribute, which the browser blocks. ${HANDLER_ADVICE}`;
   if (SCRIPT_WITHOUT_NONCE.test(body)) return 'The home page has a script without the response\'s nonce, which the browser blocks. Put the code in `<script nonce="${c.get("secureHeadersNonce")}">`.';
   return null;
 }
