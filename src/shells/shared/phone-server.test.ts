@@ -287,6 +287,28 @@ describe("the phone page's server", () => {
     assert.equal((await fetch(`${computer}/owner/`)).status, 404);
   });
 
+  it("gives an owner's device a code for its Home Screen, and nobody else", async () => {
+    const { url } = await serve({ phones: { pair: async () => TOKEN, device: async (token) => (token === OWNER ? "owner" : "phone"), homeScreen: async () => "home-code" } }, { ownerPage: true });
+    const ask = (token?: string) => fetch(`${url}/home-screen`, { method: "POST", ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }) });
+
+    assert.deepEqual(await (await ask(OWNER)).json(), { code: "home-code" });
+    assert.equal((await ask(TOKEN)).status, 401);
+    assert.equal((await ask()).status, 401);
+  });
+
+  it("starts a Home Screen app with the code in the page's address", async () => {
+    const file: PhoneServerPorts["file"] = async (name) => {
+      const files: Record<string, string> = { "index.html": '<link rel="manifest" href="manifest.webmanifest">', "manifest.webmanifest": '{"name":"Mayfly","start_url":"/"}' };
+      return files[name] === undefined ? undefined : { type: "text/plain", body: Buffer.from(files[name]) };
+    };
+    const { url } = await serve({ file }, { ownerPage: true });
+    const get = async (path: string) => (await fetch(`${url}${path}`)).text();
+
+    assert.equal(await get("/?home=abc_-1"), '<link rel="manifest" href="manifest.webmanifest?home=abc_-1">');
+    assert.deepEqual(JSON.parse(await get("/manifest.webmanifest?home=abc_-1")), { name: "Mayfly", start_url: "/?home=abc_-1" });
+    assert.equal(await get('/?home="><script>'), '<link rel="manifest" href="manifest.webmanifest">');
+  });
+
   it("listens on the next port down when the first is taken", async () => {
     const taken = createServer().listen(0, "127.0.0.1");
     await new Promise((resolve) => taken.once("listening", resolve));

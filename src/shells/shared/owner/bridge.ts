@@ -1,10 +1,13 @@
 // Stands in for Podman Desktop, so Mayfly's tab runs as the owner's page in a browser: what the page asks goes to Mayfly over the
 // private network, and what Mayfly says comes back as the messages Podman Desktop would deliver.
 import type { ForAsker, FromUi, ToUi } from "../messages.ts";
-import { isPaired, openLink, pair, type Link, type LinkPorts, type LinkStatus } from "../phone/link.ts";
+import { isPaired, openLink, pair, tokenOf, type Link, type LinkPorts, type LinkStatus } from "../phone/link.ts";
 import { fillsClipboard, mayOpen, opening, pairingCode } from "./asks.ts";
+import { readyForHomeScreen } from "./home-screen.ts";
 
 const PAIRING = /^#pair=([\w-]+)$/;
+// Outlasts the page loading again for the Home Screen, so the recovery code is still shown once.
+const JUST_PAIRED = "mayfly.just-paired";
 // Long enough for Mayfly to answer, short enough that a copy that never comes doesn't linger.
 const COPY_WAIT_MS = 10_000;
 // How long the page may take to reach Mayfly before it says it's connecting, so one that connects at once doesn't flash it.
@@ -33,18 +36,25 @@ export async function startBridge(): Promise<void> {
     event.preventDefault();
     void recover();
   });
-  const code = PAIRING.exec(location.hash)?.[1];
+  const home = new URLSearchParams(location.search).get("home");
+  const standalone = window.matchMedia("(display-mode: standalone)").matches;
+  // The Home Screen app's code, which only it may spend: the page it was added from is paired already.
+  const code = PAIRING.exec(location.hash)?.[1] ?? (home !== null && standalone && !isPaired(ports) ? home : undefined);
   if (code !== undefined) {
     // Off the address at once: the code works once, and should stay in no history or bookmark.
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + location.search);
     try {
       await pair(code, ports);
     } catch {
       return unpaired("That code has expired so pair it again from Settings");
     }
-    justPaired = true;
+    sessionStorage.setItem(JUST_PAIRED, "yes");
   }
   if (!isPaired(ports)) return unpaired();
+  if (!standalone && (await readyForHomeScreen(home, tokenOf(ports)))) return;
+  if (standalone && location.search !== "") history.replaceState(null, "", location.pathname);
+  justPaired = sessionStorage.getItem(JUST_PAIRED) !== null;
+  sessionStorage.removeItem(JUST_PAIRED);
   listen();
 }
 

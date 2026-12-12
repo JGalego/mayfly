@@ -31,6 +31,18 @@ describe("changes made at once", () => {
     assert.equal(synced.at(-1)?.owner?.password, owner.password);
   });
 
+  it("pair an owner's device with a Home Screen code, once, leaving the code on screen be", async () => {
+    const { engine } = setUp([]);
+    const { code: shown } = await engine.offerPairing();
+    const code = await engine.offerHomeScreen();
+
+    const token = await engine.pair(code, "iPhone");
+
+    assert.equal((await engine.pairedPhone(token))?.owner, true);
+    await assert.rejects(engine.pair(code, "iPhone"), /doesn't work/);
+    await engine.pair(shown, "iPad");
+  });
+
   it("keep a phone forgotten while an app deploys", async () => {
     const { engine, holdDeploy } = setUp([reply("lunch")]);
     const lunch = await engine.create("split lunch bills");

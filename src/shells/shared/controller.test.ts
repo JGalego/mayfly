@@ -1312,6 +1312,7 @@ function setUp({ apps, created: made = lunch, steps = [], developer: developing 
     strayVolumes: async () => [],
     openDoor: async () => {},
     closeDoor: async () => {},
+    offerHomeScreen: async () => "home-code",
     offerPairing: async (owner) => {
       if (owner === true) calls.push("offer an owner's pairing");
       return { code: "pairing-code", expires: 1234 };

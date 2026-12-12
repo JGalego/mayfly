@@ -13,7 +13,7 @@ import { PortTaken, type ContainerHealth, type ModelProvider, type PhoneNetworkS
 import { chosenPassword, newPassword, newSecret } from "./secrets.ts";
 import { allowedGroups, EMAIL, findPerson, peopleOf, sharing, withNewPassword, withoutPerson, withPerson } from "./people.ts";
 import { providersOf, providerView, withoutProvider, withProvider, type NewProvider, type ProviderView } from "./providers.ts";
-import { CODE_REFUSED, codeWorks, offerPairing, phoneWith, withDevice, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
+import { CODE_REFUSED, codeWorks, HOME_SCREEN_LIFETIME_MS, offerPairing, phoneWith, withDevice, withoutPhone, withPhone, type PairingOffer } from "./phones.ts";
 import { newRecoveryCode, RECOVERY_REFUSED, recoveryWorks, withoutRecovery } from "./recovery.ts";
 import { closing, phoneDoors } from "./phone-doors.ts";
 import { upgradeState } from "./saved-state.ts";
@@ -226,6 +226,8 @@ export interface Engine {
   closeDoor(port: number): Promise<void>;
   /** A new code for pairing a phone, or an owner's device, good once, for five minutes. Any earlier code stops working. */
   offerPairing(owner?: boolean): Promise<{ readonly code: string; readonly expires: number }>;
+  /** A new code for the owner's Home Screen icon, good once, for an hour. It leaves the code on screen be. */
+  offerHomeScreen(): Promise<string>;
   /** Pairs the phone that brought the code, and gives it the token it proves itself with from then on. */
   pair(code: string, name: string): Promise<string>;
   /** The paired phone a token belongs to, or null. */
@@ -251,6 +253,7 @@ export function createEngine({ store, deployer, observer, identity, models, buil
   const changing = afterEach(oneAtATime(), tidyDoors);
   // In memory only: a code shown before Podman Desktop restarts never works after it.
   let pairing: PairingOffer | null = null;
+  let homeScreen: PairingOffer | null = null;
   // Phones forgotten since this started: each stops at once, though the state that drops it may wait behind other work.
   const forgotten = new Set<string>();
   // The model's work under way, which stop ends.
@@ -1050,13 +1053,22 @@ export function createEngine({ store, deployer, observer, identity, models, buil
       return { code, expires: offer.expires };
     },
 
+    async offerHomeScreen() {
+      const { code, offer } = offerPairing(Date.now(), true, HOME_SCREEN_LIFETIME_MS);
+      homeScreen = offer;
+      return code;
+    },
+
     pair(code, name) {
+      const offered = (): PairingOffer | null => [pairing, homeScreen].find((offer) => codeWorks(offer, code, Date.now())) ?? null;
       // Refused before the queue, so a phone guessing codes holds nothing up.
-      if (!codeWorks(pairing, code, Date.now())) return Promise.reject(new Error(CODE_REFUSED));
+      if (offered() === null) return Promise.reject(new Error(CODE_REFUSED));
       return changing(async () => {
         // Checked and spent in one step, so two phones can't both use one code.
-        const { state, token } = withPhone(await store.load(), pairing, code, name, Date.now());
-        pairing = null;
+        const offer = offered();
+        const { state, token } = withPhone(await store.load(), offer, code, name, Date.now());
+        if (offer === pairing) pairing = null;
+        else homeScreen = null;
         await store.save(state);
         return token;
       });

@@ -12,11 +12,14 @@ export interface Browser {
   readonly standalone: boolean;
 }
 
+/** An iPhone or iPad. An iPad says it's a Mac, but one with a touch screen. */
+export function isApple({ userAgent, touches }: Pick<Browser, "userAgent" | "touches">): boolean {
+  return /iPhone|iPad|iPod/.test(userAgent) || (userAgent.includes("Macintosh") && touches > 1);
+}
+
 export function pushSupport({ push, userAgent, touches, standalone }: Browser): PushSupport {
   if (push) return "yes";
-  // An iPad says it's a Mac, but one with a touch screen.
-  const apple = /iPhone|iPad|iPod/.test(userAgent) || (userAgent.includes("Macintosh") && touches > 1);
-  return apple && !standalone ? "home-screen" : "no";
+  return isApple({ userAgent, touches }) && !standalone ? "home-screen" : "no";
 }
 
 export interface AlertsState {

@@ -108,6 +108,7 @@ export async function startPond({ folder, version }: Media, env: NodeJS.ProcessE
             pair: async (code, name) => paired(await engine.pair(code, name)),
             device: async (token) => ((await engine.pairedPhone(token))?.owner === true ? "owner" : null),
             recover: async (code, name) => paired(await engine.recover(code, name)),
+            homeScreen: () => engine.offerHomeScreen(),
           },
           file: pageFiles(join(folder, "owner")),
           ownerPage: true,

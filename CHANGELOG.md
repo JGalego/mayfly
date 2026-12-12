@@ -6,6 +6,7 @@
 
 - **Hugging Face** is a provider: add a token and pick one of the models it hosts.
 - Each model shows its provider's logo, an OpenAI-compatible one's read off its endpoint.
+- On an iPhone, add your Pond's page to the Home Screen and it opens **already paired**, with nothing to copy.
 - A model can run **on your computer**: pick a file from Hugging Face, and Mayfly downloads it, checks it and runs it in Podman with llama.cpp.
 
 ## 0.4.0

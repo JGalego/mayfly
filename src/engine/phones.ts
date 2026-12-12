@@ -3,6 +3,8 @@ import type { PairedPhone, State } from "./state.ts";
 
 /** How long a pairing code works once the computer shows it. */
 export const PAIRING_LIFETIME_MS = 5 * 60_000;
+/** How long the code in a page's Home Screen icon works: the owner adds the icon, then opens it. */
+export const HOME_SCREEN_LIFETIME_MS = 60 * 60_000;
 const NAME_LENGTH = 40;
 
 /** A pairing code the computer showed: kept only as a hash, and good once, until it expires. */
@@ -14,9 +16,9 @@ export interface PairingOffer {
 }
 
 /** A new pairing code, for the computer to show, and the offer that accepts it: for an owner's device, or a phone. */
-export function offerPairing(now: number, owner = false): { readonly code: string; readonly offer: PairingOffer } {
+export function offerPairing(now: number, owner = false, lifetime = PAIRING_LIFETIME_MS): { readonly code: string; readonly offer: PairingOffer } {
   const code = randomBytes(16).toString("base64url");
-  return { code, offer: { codeHash: hashOf(code), expires: now + PAIRING_LIFETIME_MS, ...(owner ? { owner: true } : {}) } };
+  return { code, offer: { codeHash: hashOf(code), expires: now + lifetime, ...(owner ? { owner: true } : {}) } };
 }
 
 export const CODE_REFUSED = "This pairing code doesn't work";

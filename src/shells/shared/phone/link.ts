@@ -36,6 +36,11 @@ export async function pair(code: string, { fetch, storage }: LinkPorts, at: "/pa
   storage.setItem(TOKEN, token);
 }
 
+/** The token this device proves itself with, or an empty one for none. */
+export function tokenOf({ storage }: LinkPorts): string {
+  return storage.getItem(TOKEN) ?? "";
+}
+
 export function isPaired({ storage }: LinkPorts): boolean {
   return storage.getItem(TOKEN) !== null;
 }

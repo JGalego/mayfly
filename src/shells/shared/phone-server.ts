@@ -18,6 +18,9 @@ const MAX_CONNECTIONS = 64;
 // The keys of a device's last messages, for one sent again when its answer went missing: far more than it has on the way at once.
 const KEPT_KEYS = 32;
 const KEY = /^[0-9a-f]{32}$/;
+// What a pairing code may hold, as it goes into the page.
+const CODE = /^[\w-]{1,64}$/;
+const MANIFEST = "manifest.webmanifest";
 const SECURITY_HEADERS = {
   "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
@@ -51,6 +54,8 @@ export interface PhoneServerPorts {
     device(token: string): Promise<Device | null>;
     /** Pairs an owner's device with the recovery code, and returns its token. Throws when the code doesn't work. */
     recover?(code: string, name: string): Promise<string>;
+    /** A code for the Home Screen icon of an owner's device. */
+    homeScreen?(): Promise<string>;
   };
   /** One of the page's files, by name: the phone page's, or on a Pond, the owner's. */
   readonly file: (name: string) => Promise<PageFile | undefined>;
@@ -131,10 +136,11 @@ interface Listening {
 
 async function answer(request: IncomingMessage, response: ServerResponse, ports: PhoneServerPorts, listening: Listening): Promise<void> {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
-  const path = new URL(request.url ?? "/", "http://phone").pathname;
+  const { pathname: path, searchParams } = new URL(request.url ?? "/", "http://phone");
   const route = `${request.method} ${path}`;
   if (route === "POST /pair") return pair(request, response, ports.phones.pair);
   if (route === "POST /recover" && ports.phones.recover !== undefined) return pair(request, response, ports.phones.recover);
+  if (route === "POST /home-screen" && ports.phones.homeScreen !== undefined) return homeScreen(request, response, ports.phones);
   if (path === "/events" || path === "/messages") {
     const token = bearerToken(request);
     const device = token === undefined ? null : await ports.phones.device(token);
@@ -146,7 +152,28 @@ async function answer(request: IncomingMessage, response: ServerResponse, ports:
   if (request.method !== "GET") return end(response, 405);
   // A Pond's first release served the owner's page at /owner/: its pairing links and Home Screen icons find it here, with their codes.
   if (ports.ownerPage && (path === "/owner" || path.startsWith("/owner/"))) return void response.writeHead(301, { location: path.slice("/owner".length) || "/" }).end();
+  const code = ports.ownerPage ? searchParams.get("home") : null;
+  if (code !== null && CODE.test(code) && (path === "/" || path === `/${MANIFEST}`)) return serveForHomeScreen(path, code, response, ports.file);
   return serveFile(path, response, ports.file);
+}
+
+async function homeScreen(request: IncomingMessage, response: ServerResponse, phones: PhoneServerPorts["phones"]): Promise<void> {
+  const token = bearerToken(request);
+  if (token === undefined || (await phones.device(token)) !== "owner") return end(response, 401);
+  json(response, 200, { code: await phones.homeScreen!() });
+}
+
+// An iPhone's Home Screen app keeps its own storage, so it starts unpaired. The page it's added from names a manifest that
+// starts it with a code, which it trades for a token of its own. Not a cookie: every app on this host would be sent it.
+async function serveForHomeScreen(path: string, code: string, response: ServerResponse, file: PhoneServerPorts["file"]): Promise<void> {
+  const found = await file(path === "/" ? "index.html" : MANIFEST);
+  if (found === undefined) return end(response, 404);
+  const text = Buffer.from(found.body).toString("utf8");
+  const body =
+    path === "/"
+      ? text.replace(`href="${MANIFEST}"`, `href="${MANIFEST}?home=${code}"`)
+      : JSON.stringify({ ...(JSON.parse(text) as object), start_url: `/?home=${code}` });
+  response.writeHead(200, { "content-type": found.type, "cache-control": "no-store" }).end(body);
 }
 
 /** Trades a code for a new device's token: a pairing code, or the recovery code. */
